@@ -140,10 +140,10 @@ function palavras(l){ // posição estimada de cada palavra dentro da linha
     for(const w of p.s.split(/(\s+)/)){ if(w.trim()) out.push({s:w,x:p.x+p.w*i/n}); i+=w.length; } }
   return out;
 }
-const COLS=[["n",/^(#|n|no|n[ºo°]\.?)$/],["nome",/^(nome|produto|produtos|item|descricao)$/],["var",/^variac/],["sku",/^sku/],["qtd",/^(qtd|qtde|quant|quantidade|qty)\.?$/]];
+const COLS=[["n",/^(#|n|no|n[ºo°]\.?)$/],["nome",/^(nome|produto|produtos|item|descricao)$/],["var",/^variac/],["sku",/^sku/],["qtd",/^(qtd|qtde|qnt|qnt\.|quant|quantidade|qty)\.?$/]];
 function parseTabela(textItems){
   const L=lines(textItems);
-  const hi=L.findIndex(l=>/(produto|nome|item)/i.test(noAcc(l.text))&&/\b(qtd|qtde|quant|quantidade|qty)\b/i.test(noAcc(l.text)));
+  const hi=L.findIndex(l=>/(produto|nome|item)/i.test(noAcc(l.text))&&/\b(qtd|qtde|qnt|quant|quantidade|qty)\b/i.test(noAcc(l.text)));
   if(hi<0) return null;
   const head=L[hi], cols=[];
   for(const w of palavras(head)){ const t=noAcc(w.s).replace(/[:.]$/,"");
@@ -161,6 +161,7 @@ function parseTabela(textItems){
     for(const k of ["nome","var","sku"]) if(cel[k]) cur[k]=(cur[k]+" "+cel[k]).trim();
     ultimoY=l.y; fim=j;
   }
+  rows.forEach(r=>{ r.nome=r.nome.replace(/^[✓✔√]?\s*\d{1,2}\.?\s+/,"").trim(); });
   const items=rows.filter(r=>r.nome).map(r=>({qty:r.qty||1,title:r.nome,variation:r.var,...classify(r.nome,r.var,r.sku)}));
   if(!items.length) return null;
   // título logo acima da tabela ("Lista de Empacotamento", nº do pedido) sai junto
@@ -173,34 +174,66 @@ function parseTabela(textItems){
 }
 
 /* ---------- montagem ---------- */
+// A Shopee manda folha A4 com várias etiquetas (2x2). Cada pedaço do tamanho de uma etiqueta vira uma "célula".
 async function lerPagina(doc,i){
   const pg=await doc.getPage(i); const tc=await pg.getTextContent();
-  const vp1=pg.getViewport({scale:1}); const height=vp1.height;
+  const vp1=pg.getViewport({scale:1}); const PW0=vp1.width, PH0=vp1.height;
   // coordenadas "em pé" (independe de rotação/origem da página): x da esquerda, y de baixo para cima
-  const itens=tc.items.map(it=>{ const t=it.transform; const [vx,vy]=pdfjsLib.Util.applyTransform([t[4],t[5]],vp1.transform);
-    return {str:it.str,width:it.width,transform:[1,0,0,Math.hypot(t[2],t[3])||8,vx,height-vy]}; });
-  const info=parsePage(itens)||parseTabela(itens);
-  // lista numa página só dela (pouca coisa acima da tabela): é juntada à etiqueta do pedido
-  if(info&&info.top>height*0.7) info.separada=true;
-  return {i,pg,height,info,texto:itens.map(x=>x.str).join(" ").replace(/\s+/g,"")};
+  const todos=tc.items.map(it=>{ const t=it.transform; const [vx,vy]=pdfjsLib.Util.applyTransform([t[4],t[5]],vp1.transform);
+    return {str:it.str,width:it.width,h:Math.hypot(t[2],t[3])||8,x:vx,y:PH0-vy}; });
+  const nc=Math.max(1,Math.round(PW0/298)), nr=Math.max(1,Math.round(PH0/421));
+  const cw=PW0/nc, res=[];
+  for(let c=0;c<nc;c++){
+    // onde cada linha começa: na Shopee o "Checklist de carregamento" (a lista) começa logo abaixo da etiqueta
+    let cortes=[...Array(nr+1)].map((_,r)=>r*PH0/nr);
+    if(nr===2){ const ck=todos.filter(t=>/checklist|lista de empacotamento/i.test(t.str)&&t.x>=c*cw-1&&t.x<(c+1)*cw-1);
+      if(ck.length){ const y=Math.min(...ck.map(t=>PH0-(t.y+t.h)))-10; if(y>PH0*0.3&&y<PH0*0.7) cortes[1]=y; } }
+  for(let r=0;r<nr;r++){
+    const x0=c*cw, top=cortes[r], ch=cortes[r+1]-cortes[r], base=PH0-top-ch;
+    const sub=todos.filter(t=>t.x>=x0-1&&t.x<x0+cw-1&&t.y>=base-1&&t.y<base+ch+1&&t.str.trim())
+      .map(t=>({str:t.str,width:t.width,transform:[1,0,0,t.h,t.x-x0,t.y-base]}));
+    if(nc*nr>1&&!sub.length) continue;                 // pedaço vazio da folha
+    const info=parsePage(sub)||parseTabela(sub);
+    // lista sozinha (pouca coisa acima da tabela): é juntada à etiqueta do pedido
+    if(info&&info.top>ch*0.7) info.separada=true;
+    res.push({i,r,c,pg,inteira:nc*nr===1,height:ch,cell:{x:x0,top,w:cw,h:ch},info,
+      texto:sub.map(x=>x.str).join("").replace(/\s+/g,"")});
+  } }
+  res.sort((a,b)=>a.r-b.r||a.c-b.c);
+  return res;
 }
-async function compor(out,F,pg,regH,info,i,resumo){
-  const MIN_ESCALA=0.72; // a parte da Shopee nunca fica menor que 72% (códigos de barras legíveis)
-  // renderiza a parte da Shopee e corta as sobras brancas
+let cacheRender=null;
+async function renderizar(pg){
+  if(cacheRender&&cacheRender.pg===pg) return cacheRender;
   const SC=4; const vp=pg.getViewport({scale:SC});
   const cv=document.createElement("canvas"); cv.width=Math.round(vp.width); cv.height=Math.round(vp.height);
   const cx=cv.getContext("2d"); cx.fillStyle="#fff"; cx.fillRect(0,0,cv.width,cv.height);
   await pg.render({canvasContext:cx,viewport:vp}).promise;
-  const rh=Math.max(1,Math.min(cv.height,Math.round(regH*SC)));
-  const px=cx.getImageData(0,0,cv.width,rh).data; let x0=cv.width,x1=-1,y0=rh,y1=-1;
-  for(let yy=0;yy<rh;yy+=2){ const row=yy*cv.width*4; for(let xx=0;xx<cv.width;xx+=2){ const k=row+xx*4; if(px[k]<190||px[k+1]<190||px[k+2]<190){ if(xx<x0)x0=xx; if(xx>x1)x1=xx; if(yy<y0)y0=yy; if(yy>y1)y1=yy; } } }
-  if(x1<0){x0=0;x1=cv.width-1;y0=0;y1=rh-1;}
-  x0=Math.max(0,x0-4); y0=Math.max(0,y0-4); x1=Math.min(cv.width-1,x1+4); y1=Math.min(rh-1,y1+4);
+  return cacheRender={pg,cv,cx,SC};
+}
+async function recorte(pg,cell,regH){ // imagem do pedaço da folha, sem as sobras brancas
+  const {cv,cx,SC}=await renderizar(pg);
+  const X0=Math.round(cell.x*SC), Y0=Math.round(cell.top*SC);
+  const W=Math.max(1,Math.min(cv.width-X0,Math.round(cell.w*SC))), rh=Math.max(1,Math.min(cv.height-Y0,Math.round(regH*SC)));
+  const px=cx.getImageData(X0,Y0,W,rh).data; let x0=W,x1=-1,y0=rh,y1=-1;
+  for(let yy=0;yy<rh;yy+=2){ const row=yy*W*4; for(let xx=0;xx<W;xx+=2){ const k=row+xx*4; if(px[k]<190||px[k+1]<190||px[k+2]<190){ if(xx<x0)x0=xx; if(xx>x1)x1=xx; if(yy<y0)y0=yy; if(yy>y1)y1=yy; } } }
+  if(x1<0){x0=0;x1=W-1;y0=0;y1=rh-1;}
+  x0=Math.max(0,x0-4); y0=Math.max(0,y0-4); x1=Math.min(W-1,x1+4); y1=Math.min(rh-1,y1+4);
   const bw=x1-x0+1, bh=y1-y0+1; const cut=document.createElement("canvas"); cut.width=bw; cut.height=bh;
-  cut.getContext("2d").drawImage(cv,x0,y0,bw,bh,0,0,bw,bh);
-  const cW=bw/SC, cH=bh/SC;                           // tamanho do recorte em pontos (tamanho original)
-  // etiqueta final sempre 100 x 150 mm
-  const PW=283.46, PH=425.2, m=5, gap=4;
+  cut.getContext("2d").drawImage(cv,X0+x0,Y0+y0,bw,bh,0,0,bw,bh);
+  return {cut,cW:bw/SC,cH:bh/SC};
+}
+const PW=283.46, PH=425.2; // etiqueta final sempre 100 x 150 mm
+async function soEtiqueta(out,P){ // pedaço sem lista: só coloca no tamanho 10x15
+  const {cut,cW,cH}=await recorte(P.pg,P.cell,P.height); const m=5;
+  const e=Math.min((PW-2*m)/cW,(PH-2*m)/cH); const page=out.addPage([PW,PH]);
+  const img=await out.embedPng(cut.toDataURL("image/png"));
+  page.drawImage(img,{x:(PW-cW*e)/2,y:PH-m-cH*e,width:cW*e,height:cH*e});
+}
+async function compor(out,F,P,regH,info,resumo){
+  const MIN_ESCALA=0.72; // a parte da Shopee nunca fica menor que 72% (códigos de barras legíveis)
+  const {cut,cW,cH}=await recorte(P.pg,P.cell,regH);
+  const m=5, gap=4;
   const sb=1.25; let mode=null, need=0, esc=0;
   for(const md of ["full","compact"]){ const nd=needH(info,sb,md); const e=Math.min((PW-2*m)/cW,(PH-2*m-gap-nd)/cH);
     if(e>=MIN_ESCALA){ mode=md; need=nd; esc=e; break; } }
@@ -213,7 +246,7 @@ async function compor(out,F,pg,regH,info,i,resumo){
   const boxH=PH-m-eh-gap-m;                           // o quadro vai até o fim da etiqueta
   const rows=info.items.length; const extra=mode==="overflow"?0:Math.max(0,(boxH-need)/rows);
   drawBox(page,F,{x:m,y:m,w:PW-2*m,h:boxH},info,{scale:sb,mode,extra});
-  info.items.forEach(it=>resumo.push([i,info.pedido,it.qty,it.sku,it.nome,it.varl]));
+  info.items.forEach(it=>resumo.push([P.i,info.pedido,it.qty,it.sku,it.nome,it.varl]));
   if(fits) return 0;
   const width=PW, height=PH; const np=out.addPage([width,height]);
   const {rgb}=PDFLib; const K=rgb(0,0,0);
@@ -235,22 +268,25 @@ async function processar(file){
   const srcDoc=await PDFLib.PDFDocument.load(buf);
   const out=await PDFLib.PDFDocument.create();
   const F={b:await out.embedFont(PDFLib.StandardFonts.HelveticaBold), m:await out.embedFont(PDFLib.StandardFonts.CourierBold)};
-  const pags=[]; for(let i=1;i<=doc.numPages;i++) pags.push(await lerPagina(doc,i));
-  // junta cada lista avulsa com a etiqueta do mesmo pedido (ou a página anterior)
-  const par=new Map(), usadas=new Set();
-  for(const P of pags.filter(p=>p.info&&p.info.separada)){
-    let alvo=P.info.pedido&&pags.find(q=>!q.info&&!par.has(q.i)&&q.texto.includes(P.info.pedido));
-    if(!alvo){ const ant=pags[P.i-2]; if(ant&&!ant.info&&!par.has(ant.i)) alvo=ant; }
-    if(alvo){ par.set(alvo.i,P.info); usadas.add(P.i); }
-  }
+  const cel=[]; for(let i=1;i<=doc.numPages;i++) cel.push(...await lerPagina(doc,i));
+  // junta cada lista avulsa com a etiqueta do mesmo pedido; sem número, a de cima, a do lado ou a anterior
+  const par=new Map(), usadas=new Set(), livre=q=>q&&!q.info&&!par.has(q);
+  cel.forEach((P,k)=>{ if(!P.info||!P.info.separada) return;
+    let alvo=P.info.pedido&&cel.find(q=>livre(q)&&q.texto.includes(P.info.pedido));
+    if(!alvo) alvo=[cel.find(q=>q.i===P.i&&q.c===P.c&&q.r===P.r-1), cel.find(q=>q.i===P.i&&q.r===P.r&&q.c===P.c-1), cel[k-1]].find(livre);
+    if(alvo){ par.set(alvo,P.info); usadas.add(P); }
+  });
   let feitos=0, extras=0; const resumo=[];
-  for(const P of pags){
-    if(usadas.has(P.i)) continue;
-    const info=par.get(P.i)||(P.info&&!P.info.separada?P.info:null);
-    if(!info||!info.items.length){ const [cp]=await out.copyPages(srcDoc,[P.i-1]); out.addPage(cp); continue; }
-    const regH=par.has(P.i)?P.height:P.height-Math.min(P.height,info.top+1);
-    extras+=await compor(out,F,P.pg,regH,info,P.i,resumo); feitos++;
+  for(const P of cel){
+    if(usadas.has(P)) continue;
+    const info=par.get(P)||(P.info&&!P.info.separada?P.info:null);
+    if(!info||!info.items.length){
+      if(P.inteira){ const [cp]=await out.copyPages(srcDoc,[P.i-1]); out.addPage(cp); } else await soEtiqueta(out,P);
+      continue; }
+    const regH=par.has(P)?P.height:P.height-Math.min(P.height,info.top+1);
+    extras+=await compor(out,F,P,regH,info,resumo); feitos++;
   }
+  cacheRender=null;
   if(!feitos){ st.className="status bad";
     st.textContent="Não encontrei a lista de produtos neste PDF. Na Shopee, escolha \"Etiqueta de Envio e Lista de Empacotamento\" em PDF. Se já escolheu, me mande o texto abaixo.";
     await diagnostico(doc); return; }
