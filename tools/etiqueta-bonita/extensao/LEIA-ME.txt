@@ -1,0 +1,28 @@
+ETIQUETA BONITA - extensão do Chrome
+
+INSTALAR (uma vez só)
+1. Descompacte esta pasta em um lugar fixo (ex.: Documentos\EtiquetaBonita). Não apague depois.
+2. No Chrome, abra:  chrome://extensions
+3. Ligue "Modo do desenvolvedor" (canto superior direito).
+4. Clique em "Carregar sem compactação" e escolha a pasta.
+5. Clique em "Detalhes" da Etiqueta Bonita e ligue "Permitir acesso a URLs de arquivo".
+6. Fixe o ícone (peça de quebra-cabeça > alfinete).
+7. No Chrome: Configurações > Privacidade e segurança > Configurações do site >
+   Configurações adicionais de conteúdo > Documentos PDF > "Fazer o download de PDFs".
+
+USAR NA SHOPEE (Central do Vendedor)
+- Envio em Massa > Gerar Documentos > marque "Etiqueta de Envio e Lista de Empacotamento" em PDF
+  (NÃO use ZPL e NÃO use "Apenas a Etiqueta": a lista é de onde saem SKU, nome e variação).
+- Clique em "Gerar Documentos Selecionados". Quando a página de impressão da Shopee abrir,
+  aparece a janelinha amarela "Gerar etiqueta bonita": clique (ou Enter) e imprima.
+- Se a janelinha não aparecer: no visualizador de PDF da Shopee clique em baixar e arraste o PDF
+  no ícone da extensão. Se ela disser que não achou a lista, copie o "Texto que eu li do PDF" e mande pro Claude.
+- Se você já tinha a versão antiga instalada: em chrome://extensions clique no botão de recarregar
+  (seta circular) da Etiqueta Bonita depois de trocar a pasta.
+
+USAR NO UPSELLER
+- No UpSeller, clique em imprimir. Quando o PDF abrir, aparece uma janelinha no canto superior direito com o botão
+  "Gerar etiqueta bonita": clique (ou Enter) e ela gera e abre a impressão. O ícone também fica com "!".
+- Na janela de impressão: escolha a térmica, papel 100 x 150 mm, margens "Nenhuma",
+  escala 100%. O Chrome lembra na próxima vez.
+- Também dá para clicar no ícone e arrastar um PDF.

@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Etiqueta Bonita</title>
+<style>
+/* Bancada de expedição: faixa preta de "conferir", fundo papel de etiqueta, acento amarelo-fita */
+:root{
+  --bg:#f3f2ee; --card:#ffffff; --fg:#17171a; --muted:#5d5d66; --line:#d9d7cf;
+  --ink:#111111; --tape:#f5c400; --ok:#1d7a46; --bad:#b3261e;
+  --display:"Arial Black","Helvetica Neue",Arial,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:"Courier New",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#141416; --card:#1d1d21; --fg:#ececef; --muted:#a3a3ad; --line:#34343b;
+  --ink:#f5c400; --ok:#5fcf8d; --bad:#ff7b72; color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141416; --card:#1d1d21; --fg:#ececef; --muted:#a3a3ad; --line:#34343b;
+  --ink:#f5c400; --ok:#5fcf8d; --bad:#ff7b72; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--body);
+  padding-block:24px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+header h1{font:900 30px/1.1 var(--display);margin:0;letter-spacing:.5px}
+header h1 span{background:var(--tape);color:#111;padding:0 8px}
+header p{margin:6px 0 0;color:var(--muted);max-width:65ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+.drop{border:3px dashed var(--line);border-radius:10px;padding:34px 18px;text-align:center;cursor:pointer}
+.drop.over{border-color:var(--tape);background:rgba(245,196,0,.08)}
+.drop strong{font:900 20px/1.2 var(--display);display:block}
+.drop small{color:var(--muted)}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+button,.btn{font:700 15px var(--body);padding:10px 16px;border-radius:8px;border:2px solid var(--fg);background:var(--fg);color:var(--bg);cursor:pointer;text-decoration:none;display:inline-block}
+button.sec,.btn.sec{background:transparent;color:var(--fg)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,.btn:focus-visible,.drop:focus-visible,textarea:focus-visible{outline:3px solid var(--tape);outline-offset:2px}
+.status{font-weight:700}
+.status.ok{color:var(--ok)} .status.bad{color:var(--bad)}
+.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.pages figure{margin:0;display:flex;flex-direction:column;gap:6px}
+.pages canvas{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:4px}
+.pages figcaption{font-size:13px;color:var(--muted)}
+details summary{cursor:pointer;font-weight:700}
+textarea{width:100%;min-height:120px;font:13px/1.4 var(--mono);background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px}
+.tbl{overflow-x:auto} table{border-collapse:collapse;font-size:13px;min-width:520px}
+td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+.sku{font:700 13px var(--mono)}
+ol.steps{margin:0;padding-left:20px} ol.steps li{margin:4px 0}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1><span>ETIQUETA</span> BONITA</h1>
+  <p>Arraste o PDF de etiquetas do UpSeller. A parte de baixo de cada etiqueta vira um quadro de conferência: quantidade grande, SKU, produto e variação em destaque. Tudo roda neste computador, nenhum dado sai daqui.</p>
+</header>
+
+<section class="card">
+  <div id="drop" class="drop" tabindex="0" role="button" aria-label="Escolher PDF de etiquetas">
+    <strong>Solte aqui o PDF das etiquetas</strong>
+    <small>ou clique para escolher o arquivo (PDF baixado do UpSeller, tamanho 10x15)</small>
+    <input id="file" type="file" accept="application/pdf" hidden>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <span id="status" class="status">Nenhum arquivo ainda.</span>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="baixar" disabled>Baixar PDF pronto</button>
+    <button id="abrir" class="sec" disabled>Abrir para imprimir</button>
+  </div>
+</section>
+
+<section class="card" id="previewCard" hidden>
+  <div class="row" style="justify-content:space-between"><strong>Prévia</strong><small id="previewInfo"></small></div>
+  <div id="pages" class="pages" style="margin-top:12px"></div>
+</section>
+
+<section class="card" id="resumoCard" hidden>
+  <strong>O que foi lido de cada etiqueta</strong>
+  <div class="tbl" style="margin-top:10px"><table><thead><tr><th>Pág.</th><th>Pedido</th><th>Qtd</th><th>SKU</th><th>Produto</th><th>Variação</th></tr></thead><tbody id="resumo"></tbody></table></div>
+</section>
+
+<section class="card">
+  <details>
+    <summary>Nomes curtos (opcional)</summary>
+    <p style="color:var(--muted);margin:8px 0">Uma regra por linha: <code>palavra do título = NOME CURTO</code>. Vale antes das regras automáticas. Fica salvo neste navegador.</p>
+    <textarea id="regras" placeholder="porta lata = PORTA LATA 473ML&#10;sagrada = SAGRADA FAMÍLIA"></textarea>
+  </details>
+</section>
+
+<section class="card">
+  <strong>Como usar no dia a dia</strong>
+  <ol class="steps">
+    <li>No UpSeller, gere as etiquetas dos pedidos do dia e baixe o <b>PDF</b>.</li>
+    <li>Arraste o PDF para esta página.</li>
+    <li>Confira a prévia e clique em <b>Baixar PDF pronto</b> (ou <b>Abrir para imprimir</b>).</li>
+    <li>Imprima na térmica em <b>100 x 150 mm</b>, escala 100% (sem "ajustar à página").</li>
+    <li>Pedido com muitos itens ganha uma <b>etiqueta extra de lista</b> logo depois da etiqueta de envio.</li>
+  </ol>
+</section>
+</main>
+
+<script>/*PDFJS*/</script>
+<script>/*PDFJSWORKER*/</script>
+<script>/*PDFLIB*/</script>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+let outBytes=null, outUrl=null;
+
+/* ---------- regras de produto (nome curto, SKU, variação) ---------- */
+const noAcc=s=>(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+function userRules(){const out=[];($("regras").value||"").split("\n").forEach(l=>{const i=l.indexOf("=");if(i>0){const a=noAcc(l.slice(0,i).trim()),b=l.slice(i+1).trim();if(a&&b) out.push([a,b.toUpperCase()]);}});return out;}
+const STOP=new Set(["de","da","do","das","dos","com","para","e","em","a","o","as","os","kit","p/","c/"]);
+function nomeCurto(title){
+  let s=(title||"").split(/\s[|–—-]\s|\s\|\s?/)[0];           // corta no primeiro separador " | " ou " - "
+  const w=s.replace(/[()]/g,"").split(/\s+/).filter(Boolean);
+  const out=[]; for(const x of w){ out.push(x); if(out.filter(y=>!STOP.has(noAcc(y))).length>=5) break; }
+  while(out.length&&STOP.has(noAcc(out[out.length-1]))) out.pop();
+  return out.join(" ").toUpperCase();
+}
+function classify(title,variation,sku){
+  const t=noAcc(title); let nome=nomeCurto(title);
+  for(const [a,b] of userRules()){ if(t.includes(a)){ nome=b; break; } }
+  return {nome, sku:sku||"", varl:(variation||"").replace(/\s*,\s*/g," · ").toUpperCase()};
+}
+
+/* ---------- leitura do texto da etiqueta ---------- */
+function lines(items){
+  const arr=items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],h:Math.abs(i.transform[3])||8,w:i.width||0}));
+  arr.sort((a,b)=>b.y-a.y||a.x-b.x);
+  const out=[];
+  for(const it of arr){ const L=out.find(l=>Math.abs(l.y-it.y)<Math.max(0.9,it.h*0.12)); if(L){L.parts.push(it);} else out.push({y:it.y,h:it.h,parts:[it]}); }
+  out.forEach(l=>{l.parts.sort((a,b)=>a.x-b.x); l.x0=l.parts[0].x; l.x1=Math.max(...l.parts.map(p=>p.x+p.w)); l.text=l.parts.map(p=>p.s).join(" ").replace(/\s+/g," ").trim();});
+  return out.sort((a,b)=>b.y-a.y);
+}
+function parsePage(textItems){
+  const L=lines(textItems);
+  const ai=L.findIndex(l=>/SKU\s*:/i.test(l.text)&&/Total\s*Items/i.test(l.text)) ;
+  const idx= ai>=0?ai:L.findIndex(l=>/Total\s*Items\s*:/i.test(l.text));
+  if(idx<0) return null;
+  let head=L[idx], hi=idx;
+  let H=head.text;
+  while(!/Deadline\s*:/i.test(H) && hi+1<L.length && hi-idx<2 && !/^\d{1,2}\.\s/.test(L[hi+1].text)){ hi++; H+=" "+L[hi].text; }
+  const below=L.slice(hi+1);
+  const total=(H.match(/Total\s*Items\s*:\s*(\d+)/i)||[])[1];
+  const pedido=(H.match(/#\s*([A-Z0-9]+)/i)||[])[1]||"";
+  const prazo=(H.match(/Deadline\s*:\s*([0-9/]+)/i)||[])[1]||"";
+  const its=[]; let cur=null;
+  for(const l of below){
+    // separa inícios de item no meio da linha: "... 2. (Azul) / ..."
+    const pieces=l.text.split(/(?=(?:^|\s)\d{1,2}\.\s+\()/).map(x=>x.trim()).filter(Boolean);
+    for(let t of pieces){
+      const q=t.match(/\*\s*(\d+)\b/);
+      const m=t.match(/^(\d{1,2})\.\s+(.*)$/);
+      if(m){ cur={txt:"",qty:null}; its.push(cur); t=m[2]; }
+      if(!cur) continue;
+      if(q){ if(cur.qty==null) cur.qty=parseInt(q[1],10); t=t.replace(/\*\s*\d+\b/,""); }
+      cur.txt=(cur.txt+" "+t).replace(/\s+/g," ").trim();
+    }
+  }
+  const skuTxt=((H.match(/SKU\s*:\s*([^;]*)/i)||[])[1]||"").trim();
+  let skus=skuTxt.split(/\s*,\s*/).filter(x=>x&&!/^\d{1,2}$/.test(x)); // "1" = sem SKU no UpSeller
+  if(skus.length!==its.length) skus=its.length===1&&skus.length===1?skus:[];
+  let k=-1;
+  const items=its.map(it=>{ k++;
+    let v="",title=it.txt; const m=it.txt.match(/^\((.*?)\)\s*\/\s*(.*)$/);
+    if(m){v=m[1].trim(); title=m[2].trim();}
+    const c=classify(title,v,skus[k]);
+    return {qty:it.qty||1,title,variation:v,...c};
+  });
+  let minY=Math.min(L[hi].y, ...below.map(l=>l.y));
+  let minX=Math.min(head.x0, ...below.map(l=>l.x0));
+  let maxX=Math.max(head.x1, ...below.map(l=>l.x1));
+  return {top:head.y+head.h*1.05, bottom:minY-2, x0:minX, x1:maxX, total:total?parseInt(total,10):items.reduce((a,b)=>a+b.qty,0), pedido, prazo, items};
+}
+
+/* ---------- desenho ---------- */
+function safe(s){ // só caracteres que a fonte padrão do PDF aceita
+  return (s||"").replace(/[–—]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/[^\x20-\x7E\xA0-\xFF]/g,"");
+}
+function fit(font,text,size,maxW){ text=safe(text); if(font.widthOfTextAtSize(text,size)<=maxW) return text;
+  while(text.length>1 && font.widthOfTextAtSize(text+"...",size)>maxW) text=text.slice(0,-1); return text+"..."; }
+const DIM={full:{head:13,warn:11,qW:34,cW:22},compact:{head:10,warn:9,qW:24,cW:16}};
+function rowHeight(it,s,mode){ return mode==="compact"?17*s:(it&&it.sku?31:25)*s; }
+function needH(info,s,mode){ const d=DIM[mode]; const units=info.items.reduce((a,b)=>a+b.qty,0); const multi=info.items.length>1||units>1;
+  return d.head*s+(multi?d.warn*s:0)+info.items.reduce((a,it)=>a+rowHeight(it,s,mode),0)+2; }
+function drawBox(page,F,box,info,opts){
+  const {rgb}=PDFLib; const K=rgb(0,0,0), W=rgb(1,1,1);
+  const {x,y,w,h}=box; const s=opts.scale; const mode=opts.mode; const d=DIM[mode==="overflow"?"compact":mode];
+  page.drawRectangle({x,y,width:w,height:h,color:W});
+  page.drawRectangle({x,y,width:w,height:h,borderColor:K,borderWidth:1.6*s});
+  let top=y+h;
+  const headH=d.head*s, hf=headH*0.62; top-=headH;
+  page.drawRectangle({x,y:top,width:w,height:headH,color:K});
+  const units=info.items.reduce((a,b)=>a+b.qty,0);
+  const right=`${info.items.length} ${info.items.length===1?"produto":"produtos"} · ${units} un`;
+  const rw=F.b.widthOfTextAtSize(safe(right),hf);
+  page.drawText(safe(right),{x:x+w-rw-4*s,y:top+headH*0.28,size:hf,font:F.b,color:W});
+  page.drawText(fit(F.b,"CONFERIR ANTES DE FECHAR",hf,w-rw-14*s),{x:x+4*s,y:top+headH*0.28,size:hf,font:F.b,color:W});
+  const multi=info.items.length>1||units>1;
+  if(multi||mode==="overflow"){ const wh=d.warn*s; top-=wh;
+    page.drawRectangle({x,y:top,width:w,height:wh,color:W,borderColor:K,borderWidth:1.2*s});
+    const base=multi?`ATENÇÃO: ${info.items.length} ${info.items.length===1?"PRODUTO":"PRODUTOS"} · ${units} UNIDADES`:"ATENÇÃO";
+    const t=mode==="overflow"?`${base} - LISTA NA PRÓXIMA ETIQUETA`:base;
+    page.drawSvgPath("M0,7 L4,0 L8,7 Z",{x:x+4*s,y:top+wh-1.5*s,scale:s*wh/(11*s),color:K});
+    page.drawText(fit(F.b,t,wh*0.66,w-20*s),{x:x+15*s,y:top+wh*0.27,size:wh*0.66,font:F.b,color:K});
+  }
+  if(mode==="overflow") return;
+  const qW=d.qW*s, cW=d.cW*s;
+  for(const it of info.items){
+    const base=rowHeight(it,s,mode); const rowH=base+(opts.extra||0); const pad=(rowH-base)/2; const ry=top-rowH; if(ry<y-0.5) break;
+    page.drawLine({start:{x,y:top},end:{x:x+w,y:top},thickness:1.2*s,color:K});
+    page.drawLine({start:{x:x+qW,y:ry},end:{x:x+qW,y:top},thickness:1.2*s,color:K});
+    page.drawLine({start:{x:x+w-cW,y:ry},end:{x:x+w-cW,y:top},thickness:1.2*s,color:K});
+    const qt=`${it.qty}x`; const qs=Math.min((mode==="compact"?12:17)*s,rowH*0.62); const qwid=F.b.widthOfTextAtSize(qt,qs);
+    page.drawText(qt,{x:x+(qW-qwid)/2,y:ry+(rowH-qs*0.72)/2,size:qs,font:F.b,color:K});
+    const bx=Math.min(12*s,rowH*0.5); page.drawRectangle({x:x+w-cW+(cW-bx)/2,y:ry+(rowH-bx)/2,width:bx,height:bx,borderColor:K,borderWidth:1.3*s});
+    const tx=x+qW+4*s, tw=w-qW-cW-8*s;
+    const pill=(txt,size,yy)=>{ const vt=fit(F.b,txt,size,tw-10*s); const vw=F.b.widthOfTextAtSize(vt,size);
+      page.drawSvgPath("M0,0 L5,3.5 L0,7 Z",{x:tx,y:yy+size*0.9,scale:size/7.5,color:K});
+      page.drawRectangle({x:tx+6.5*s,y:yy-size*0.22,width:vw+4*s,height:size*1.15,color:K});
+      page.drawText(vt,{x:tx+8.5*s,y:yy,size,font:F.b,color:W}); };
+    if(mode==="compact"){
+      const v=it.varl||it.nome; pill(v,6.6*s,top-8.4*s-pad);
+      const l2=(it.varl?[it.sku,it.nome]:[it.sku]).filter(Boolean).join("  ·  ");
+      page.drawText(fit(F.b,l2,5.4*s,tw),{x:tx,y:ry+2.6*s+pad,size:5.4*s,font:F.b,color:K});
+    } else {
+      let ty=top-3.5*s-pad;
+      if(it.sku){ ty-=7.5*s; page.drawText(fit(F.m,it.sku,7.5*s,tw),{x:tx,y:ty,size:7.5*s,font:F.m,color:K}); ty-=2*s; }
+      if(it.varl){ ty-=6.5*s; page.drawText(fit(F.b,it.nome,6.5*s,tw),{x:tx,y:ty,size:6.5*s,font:F.b,color:K}); }
+      else { // sem variação: nome maior, em até 2 linhas
+        const fs=8*s; const words=safe(it.nome).split(" "); let l1=""; while(words.length&&F.b.widthOfTextAtSize((l1+" "+words[0]).trim(),fs)<=tw) l1=(l1+" "+words.shift()).trim();
+        ty-=fs; page.drawText(l1,{x:tx,y:ty,size:fs,font:F.b,color:K});
+        if(words.length){ ty-=fs*1.15; page.drawText(fit(F.b,words.join(" "),fs,tw),{x:tx,y:ty,size:fs,font:F.b,color:K}); } }
+      if(it.varl){ ty-=3.2*s+7*s; pill(it.varl,7*s,ty); }
+    }
+    top=ry;
+  }
+}
+async function processar(file){
+  const st=$("status"); st.className="status"; st.textContent="Lendo o PDF...";
+  ["baixar","abrir"].forEach(id=>$(id).disabled=true);
+  const buf=new Uint8Array(await file.arrayBuffer());
+  const doc=await pdfjsLib.getDocument({data:buf.slice()}).promise;
+  const srcDoc=await PDFLib.PDFDocument.load(buf);
+  const out=await PDFLib.PDFDocument.create();
+  const F={b:await out.embedFont(PDFLib.StandardFonts.HelveticaBold), m:await out.embedFont(PDFLib.StandardFonts.CourierBold)};
+  const srcPages=srcDoc.getPages(); let feitos=0, extras=0; const resumo=[];
+  const MIN_ESCALA=0.72; // a parte da Shopee nunca fica menor que 72% (códigos de barras legíveis)
+  for(let i=1;i<=doc.numPages;i++){
+    const pg=await doc.getPage(i); const tc=await pg.getTextContent();
+    const vp1=pg.getViewport({scale:1}); let width=vp1.width, height=vp1.height;
+    // coordenadas "em pé" (independe de rotação/origem da página): x da esquerda, y de baixo para cima
+    const itens=tc.items.map(it=>{ const t=it.transform; const [vx,vy]=pdfjsLib.Util.applyTransform([t[4],t[5]],vp1.transform);
+      return {str:it.str,width:it.width,transform:[1,0,0,Math.hypot(t[2],t[3])||8,vx,height-vy]}; });
+    const info=parsePage(itens);
+    if(!info||!info.items.length){ const [cp]=await out.copyPages(srcDoc,[i-1]); out.addPage(cp); continue; }
+    const regTop=Math.min(height,info.top+1);           // o que fica acima do rodapé antigo
+    const regH=height-regTop;
+    // renderiza a parte da Shopee e corta as sobras brancas
+    const SC=4; const vp=pg.getViewport({scale:SC});
+    const cv=document.createElement("canvas"); cv.width=Math.round(vp.width); cv.height=Math.round(vp.height);
+    const cx=cv.getContext("2d"); cx.fillStyle="#fff"; cx.fillRect(0,0,cv.width,cv.height);
+    await pg.render({canvasContext:cx,viewport:vp}).promise;
+    const rh=Math.max(1,Math.min(cv.height,Math.round(regH*SC)));
+    const px=cx.getImageData(0,0,cv.width,rh).data; let x0=cv.width,x1=-1,y0=rh,y1=-1;
+    for(let yy=0;yy<rh;yy+=2){ const row=yy*cv.width*4; for(let xx=0;xx<cv.width;xx+=2){ const k=row+xx*4; if(px[k]<190||px[k+1]<190||px[k+2]<190){ if(xx<x0)x0=xx; if(xx>x1)x1=xx; if(yy<y0)y0=yy; if(yy>y1)y1=yy; } } }
+    if(x1<0){x0=0;x1=cv.width-1;y0=0;y1=rh-1;}
+    x0=Math.max(0,x0-4); y0=Math.max(0,y0-4); x1=Math.min(cv.width-1,x1+4); y1=Math.min(rh-1,y1+4);
+    const bw=x1-x0+1, bh=y1-y0+1; const cut=document.createElement("canvas"); cut.width=bw; cut.height=bh;
+    cut.getContext("2d").drawImage(cv,x0,y0,bw,bh,0,0,bw,bh);
+    const cW=bw/SC, cH=bh/SC;                           // tamanho do recorte em pontos (tamanho original)
+    // etiqueta final sempre 100 x 150 mm
+    const PW=283.46, PH=425.2, m=5, gap=4; width=PW; height=PH;
+    const sb=1.25; let mode=null, need=0, esc=0;
+    for(const md of ["full","compact"]){ const nd=needH(info,sb,md); const e=Math.min((PW-2*m)/cW,(PH-2*m-gap-nd)/cH);
+      if(e>=MIN_ESCALA){ mode=md; need=nd; esc=e; break; } }
+    let fits=!!mode; if(!fits){ mode="overflow"; esc=Math.max(MIN_ESCALA,Math.min((PW-2*m)/cW,(PH-2*m-gap-40)/cH)); }
+    const page=out.addPage([PW,PH]);
+    const img=await out.embedPng(cut.toDataURL("image/png"));
+    const ew=cW*esc, eh=cH*esc;
+    page.drawImage(img,{x:(PW-ew)/2,y:PH-m-eh,width:ew,height:eh});
+    const boxH=PH-m-eh-gap-m;                           // o quadro vai até o fim da etiqueta
+    const rows=info.items.length; const extra=mode==="overflow"?0:Math.max(0,(boxH-need)/rows);
+    drawBox(page,F,{x:m,y:m,w:PW-2*m,h:boxH},info,{scale:sb,mode,extra});
+    feitos++;
+    info.items.forEach(it=>resumo.push([i,info.pedido,it.qty,it.sku,it.nome,it.varl]));
+    if(!fits){
+      const np=out.addPage([width,height]); extras++;
+      const {rgb}=PDFLib; const K=rgb(0,0,0);
+      const hs=Math.max(1,Math.min(2,width/200));
+      np.drawText(fit(F.b,`PEDIDO ${info.pedido}`,11*hs,width-20),{x:10,y:height-22*hs,size:11*hs,font:F.b,color:K});
+      if(info.prazo) np.drawText(safe(`Enviar até ${info.prazo}`),{x:10,y:height-36*hs,size:8*hs,font:F.b,color:K});
+      const s2=Math.max(1,Math.min(1.8,(width-16)/260));
+      const avail=height-46*hs-10; let m2="full"; if(needH(info,s2,m2)>avail) m2="compact";
+      const hh=Math.min(avail,needH(info,s2,m2));
+      drawBox(np,F,{x:8,y:height-46*hs-hh,w:width-16,h:hh},info,{scale:s2,mode:m2});
+    }
+  }
+  if(!feitos){ st.className="status bad"; st.textContent="Não encontrei a lista de produtos (linha \"SKU: ...; Total Items\") neste PDF. Ele é o PDF de etiquetas do UpSeller?"; return; }
+  outBytes=await out.save(); window.etiquetaUltimoPDF=outBytes;
+  if(outUrl) URL.revokeObjectURL(outUrl);
+  outUrl=URL.createObjectURL(new Blob([outBytes],{type:"application/pdf"}));
+  st.className="status ok"; st.textContent=`Pronto: ${feitos} etiqueta(s) ajustada(s)`+(extras?` e ${extras} etiqueta(s) extra de lista para pedidos grandes.`:".");
+  ["baixar","abrir"].forEach(id=>$(id).disabled=false);
+  $("resumo").innerHTML=resumo.map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td><td><b>${r[2]}x</b></td><td class="sku">${esc(r[3]||"-")}</td><td>${esc(r[4])}</td><td>${esc(r[5])}</td></tr>`).join("");
+  $("resumoCard").hidden=false;
+  await previa(outBytes);
+}
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function previa(bytes){
+  const d=await pdfjsLib.getDocument({data:bytes.slice()}).promise; const box=$("pages"); box.innerHTML="";
+  const n=Math.min(d.numPages,8);
+  for(let i=1;i<=n;i++){ const p=await d.getPage(i); const vp=p.getViewport({scale:2});
+    const c=document.createElement("canvas"); c.width=vp.width; c.height=vp.height;
+    await p.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+    const f=document.createElement("figure"); const cap=document.createElement("figcaption"); cap.textContent=`Página ${i}`;
+    f.append(c,cap); box.append(f); }
+  $("previewInfo").textContent=d.numPages>n?`mostrando ${n} de ${d.numPages} páginas`:`${d.numPages} página(s)`;
+  $("previewCard").hidden=false;
+}
+
+/* ---------- interface ---------- */
+const drop=$("drop"), inp=$("file");
+drop.addEventListener("click",()=>inp.click());
+drop.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();inp.click();}});
+["dragenter","dragover"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("over");}));
+["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("over");}));
+drop.addEventListener("drop",e=>{const f=e.dataTransfer.files[0]; if(f) run(f);});
+inp.addEventListener("change",()=>{const f=inp.files[0]; if(f) run(f);});
+let lastName="etiquetas";
+function run(f){ lastName=f.name.replace(/\.pdf$/i,""); processar(f).catch(err=>{console.error(err);$("status").className="status bad";$("status").textContent="Não consegui ler este PDF: "+err.message;}); }
+$("baixar").addEventListener("click",()=>{ if(!outUrl) return; const a=document.createElement("a"); a.href=outUrl; a.download=lastName+"-bonita.pdf"; document.body.append(a); a.click(); a.remove(); });
+$("abrir").addEventListener("click",()=>{ if(outUrl) window.open(outUrl,"_blank"); });
+try{ $("regras").value=localStorage.getItem("etqRegras")||""; }catch(e){}
+$("regras").addEventListener("input",()=>{ try{ localStorage.setItem("etqRegras",$("regras").value); }catch(e){} });
+})();
+</script>
+</body>
+</html>
