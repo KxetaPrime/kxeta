@@ -17,7 +17,7 @@
   const f0=window.fetch;
   window.fetch=async function(){ const r=await f0.apply(this,arguments);
     try{ const ct=(r.headers.get("content-type")||"").toLowerCase();
-      if(ct.includes("pdf")||ct.includes("octet-stream")) r.clone().blob().then(b=>talvezPdf(b,"fetch")); }catch(e){}
+      const tam=+(r.headers.get("content-length")||0); if((ct.includes("pdf")||ct.includes("octet-stream"))&&tam<30e6) r.clone().blob().then(b=>talvezPdf(b,"fetch")); }catch(e){}
     return r; };
   const op=XMLHttpRequest.prototype.open, sd=XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send=function(){

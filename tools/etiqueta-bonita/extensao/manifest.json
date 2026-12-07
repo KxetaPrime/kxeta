@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Etiqueta Bonita",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Deixa as etiquetas da Shopee (Seller Centre ou UpSeller) com um quadro de conferência: quantidade, SKU e variação em destaque.",
   "permissions": [
     "downloads",
@@ -32,8 +32,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://seller.shopee.com.br/awbprint*",
-        "https://seller.shopee.com.br/portal/sale/*"
+        "https://seller.shopee.com.br/*"
       ],
       "js": [
         "shopee_hook.js"
@@ -45,8 +44,7 @@
     },
     {
       "matches": [
-        "https://seller.shopee.com.br/awbprint*",
-        "https://seller.shopee.com.br/portal/sale/*"
+        "https://seller.shopee.com.br/*"
       ],
       "js": [
         "shopee_ponte.js"
