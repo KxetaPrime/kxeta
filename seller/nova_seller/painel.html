@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova Prime Seller</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --txt:#e8eaf0; --mut:#9aa1ae;
+          --acc:#ee4d2d; --ok:#2fbf71; --warn:#f2b233; --info:#4c8dff; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { height:100%; }
+  body { background:var(--bg); color:var(--txt); font-family:"Segoe UI",Roboto,Arial,sans-serif;
+         padding:2vh 2vw; display:flex; flex-direction:column; gap:1.6vh; overflow:hidden; }
+  header { display:flex; justify-content:space-between; align-items:center; }
+  h1 { font-size:3.2vh; } h1 span { color:var(--acc); }
+  .sub { color:var(--mut); font-size:1.7vh; }
+  .clock { text-align:right; color:var(--mut); font-size:1.7vh; } .clock b { display:block; color:var(--txt); font-size:3.6vh; }
+  .grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:1.2vw; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1.6vh 1.2vw; }
+  .kpi .l { color:var(--mut); font-size:1.8vh; } .kpi .v { font-size:6.5vh; font-weight:700; line-height:1.15; }
+  .a .v { color:var(--acc); } .w .v { color:var(--warn); } .o .v { color:var(--ok); } .i .v { color:var(--info); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1.6vh 1.2vw; min-height:0; }
+  .card h2 { font-size:2.1vh; margin-bottom:1vh; display:flex; justify-content:space-between; }
+  .card h2 small { color:var(--mut); font-weight:400; }
+  .vista { flex:1; min-height:0; display:none; } .vista.ativa { display:grid; }
+  #v-operacao { grid-template-columns:1fr; } #v-resultados { grid-template-columns:1fr 1fr; gap:1.2vw; }
+  table { width:100%; border-collapse:collapse; font-size:2vh; }
+  th { text-align:left; color:var(--mut); font-weight:500; padding:.8vh .4vw; border-bottom:1px solid var(--line); }
+  td { padding:.9vh .4vw; border-bottom:1px solid var(--line); vertical-align:top; }
+  .tag { padding:.3vh .7vw; border-radius:20px; font-size:1.5vh; font-weight:600; white-space:nowrap; }
+  .t-urg { background:rgba(238,77,45,.18); color:#ff7a5c; } .t-imp { background:rgba(76,141,255,.18); color:#7fb0ff; }
+  .t-nov { background:rgba(154,161,174,.18); color:#c7ccd6; } .t-err { background:rgba(242,178,51,.2); color:#ffd27a; }
+  .mrow { display:flex; justify-content:space-between; padding:1.3vh 0; border-bottom:1px solid var(--line); font-size:2.6vh; }
+  .mrow span { color:var(--mut); }
+  .bars { display:flex; align-items:flex-end; gap:.8vw; height:30vh; margin-top:1vh; }
+  .bar { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; font-size:1.6vh; color:var(--mut); }
+  .bar div { width:100%; background:var(--info); border-radius:4px 4px 0 0; min-height:2px; }
+  .bar:last-child div { background:var(--acc); } .bar b { color:var(--txt); margin-bottom:.4vh; }
+  #bip { border-radius:10px; padding:1.4vh 1.2vw; font-size:2.6vh; font-weight:600; display:none; }
+  #bip.ok { display:block; background:rgba(47,191,113,.15); border:1px solid var(--ok); color:#5fe09a; }
+  #bip.erro { display:block; background:rgba(238,77,45,.2); border:2px solid var(--acc); color:#ff8a70; font-size:3.4vh; }
+  #alerta { display:none; background:var(--acc); color:#fff; border-radius:10px; padding:1.2vh 1.2vw; font-size:2.2vh; font-weight:700; }
+  footer { color:var(--mut); font-size:1.4vh; display:flex; justify-content:space-between; }
+  .vazio { color:var(--mut); padding:2vh 0; font-size:2.2vh; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Nova Prime <span>Seller</span></h1><div class="sub">Painel da bancada · Shopee</div></div>
+  <div class="clock"><b id="hora">--:--</b><span id="data"></span></div>
+</header>
+
+<div id="alerta"></div>
+<div id="bip"></div>
+
+<section class="grid4">
+  <div class="kpi a"><div class="l">A embalar</div><div class="v" id="k-embalar">-</div></div>
+  <div class="kpi w"><div class="l">Urgentes</div><div class="v" id="k-urgentes">-</div></div>
+  <div class="kpi o"><div class="l">Embalados, aguardando coleta</div><div class="v" id="k-embalados">-</div></div>
+  <div class="kpi i"><div class="l">Enviados hoje</div><div class="v" id="k-enviados">-</div></div>
+</section>
+
+<section class="vista ativa" id="v-operacao">
+  <div class="card" style="overflow:hidden">
+    <h2>Fila de embalagem <small>mais urgente primeiro · bipe a etiqueta depois de embalar</small></h2>
+    <table><thead><tr><th>Pedido</th><th>Produtos</th><th>Prazo</th><th>Situação</th></tr></thead>
+    <tbody id="fila"></tbody></table>
+  </div>
+</section>
+
+<section class="vista" id="v-resultados">
+  <div class="card">
+    <h2>Hoje</h2>
+    <div class="mrow"><span>Pedidos</span><b id="h-pedidos">-</b></div>
+    <div class="mrow"><span>Faturamento</span><b id="h-fat">-</b></div>
+    <div class="mrow"><span>Ticket médio</span><b id="h-ticket">-</b></div>
+    <div class="mrow"><span>Mais vendido</span><b id="h-top">-</b></div>
+  </div>
+  <div class="card"><h2>Pedidos por dia <small>últimos 7 dias</small></h2><div class="bars" id="bars"></div></div>
+</section>
+
+<footer><span id="sistema"></span><span>Leitor de código de barras ativo</span></footer>
+
+<script>
+const token = new URLSearchParams(location.search).get("t") || "";
+const brl = v => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function prazo(ts) {
+  if (!ts) return "-";
+  const d = new Date(ts * 1000), hoje = new Date(), amanha = new Date(Date.now() + 864e5);
+  const h = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === hoje.toDateString()) return "Hoje " + h;
+  if (d.toDateString() === amanha.toDateString()) return "Amanhã " + h;
+  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + h;
+}
+const SIT = { novo: ["Gerando etiqueta", "t-nov"], etiqueta_pronta: ["Imprimindo", "t-imp"],
+              impresso: ["Etiqueta impressa", "t-imp"], erro: ["Erro", "t-err"] };
+
+async function atualizar() {
+  try {
+    const d = await (await fetch("/api/painel")).json();
+    $("k-embalar").textContent = d.contagem.a_embalar;
+    $("k-urgentes").textContent = d.contagem.urgentes;
+    $("k-embalados").textContent = d.contagem.embalados;
+    $("k-enviados").textContent = d.contagem.enviados_hoje;
+    $("fila").innerHTML = d.a_embalar.length ? d.a_embalar.slice(0, 12).map(p => {
+      const [txt, cls] = p.urgente && p.situacao !== "erro" ? ["Urgente", "t-urg"] : SIT[p.situacao];
+      const itens = p.itens.map(i => `${i.qtd}× ${esc(i.nome)}${i.variacao ? " (" + esc(i.variacao) + ")" : ""}`).join("<br>");
+      return `<tr><td>${esc(p.order_sn)}</td><td>${itens}</td><td>${prazo(p.enviar_ate)}</td>` +
+             `<td><span class="tag ${cls}" title="${esc(p.erro)}">${txt}</span></td></tr>`;
+    }).join("") : `<tr><td colspan=4 class="vazio">Nenhum pedido para embalar 🎉</td></tr>`;
+    $("h-pedidos").textContent = d.hoje.pedidos;
+    $("h-fat").textContent = brl(d.hoje.faturamento);
+    $("h-ticket").textContent = brl(d.hoje.ticket);
+    $("h-top").textContent = d.hoje.mais_vendido || "-";
+    const max = Math.max(1, ...d.por_dia.map(x => x.pedidos));
+    $("bars").innerHTML = d.por_dia.map(x =>
+      `<div class="bar"><b>${x.pedidos}</b><div style="height:${(x.pedidos / max) * 85}%"></div>${x.dia}</div>`).join("");
+    const alertas = [];
+    if (d.cancelados_embalados.length) alertas.push("CANCELADOS JÁ EMBALADOS, NÃO ENVIAR: " + d.cancelados_embalados.join(", "));
+    if (d.contagem.erros) alertas.push(`${d.contagem.erros} pedido(s) com erro na etiqueta`);
+    $("alerta").style.display = alertas.length ? "block" : "none";
+    $("alerta").textContent = alertas.join(" · ");
+    const s = d.sistema;
+    $("sistema").textContent = (s.ambiente === "test" ? "SANDBOX · " : "") +
+      (s.erro ? "⚠ " + s.erro : s.ultimo_ciclo ? "Shopee sincronizada " + new Date(s.ultimo_ciclo * 1000).toLocaleTimeString("pt-BR") : "Aguardando primeira sincronização");
+  } catch (e) { $("sistema").textContent = "⚠ Sem conexão com o servidor"; }
+}
+
+// Alterna as telas: operação fica mais tempo que resultados.
+let vista = 0;
+function trocar() {
+  vista = 1 - vista;
+  $("v-operacao").classList.toggle("ativa", vista === 0);
+  $("v-resultados").classList.toggle("ativa", vista === 1);
+  setTimeout(trocar, vista === 0 ? 40000 : 15000);
+}
+
+// Leitor de código de barras = teclado: junta as teclas até o Enter.
+let buffer = "", ultimaTecla = 0;
+function som(ok) {
+  try {
+    const ctx = new AudioContext(), o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = ok ? 880 : 220; o.connect(g); g.connect(ctx.destination);
+    g.gain.value = 0.2; o.start(); o.stop(ctx.currentTime + (ok ? 0.15 : 0.7));
+  } catch (e) {}
+}
+document.addEventListener("keydown", async ev => {
+  const agora = Date.now();
+  if (agora - ultimaTecla > 300) buffer = "";
+  ultimaTecla = agora;
+  if (ev.key === "Enter") {
+    const codigo = buffer.trim(); buffer = "";
+    if (codigo.length < 6) return;
+    try {
+      const r = await (await fetch("/api/bipar", { method: "POST",
+        headers: { "Content-Type": "application/json", "X-Token": token }, body: JSON.stringify({ codigo }) })).json();
+      $("bip").className = r.ok ? "ok" : "erro";
+      $("bip").textContent = (r.ok ? "✔ " : "✖ ") + (r.mensagem || r.detail || "erro");
+      som(r.ok);
+    } catch (e) { $("bip").className = "erro"; $("bip").textContent = "✖ Sem conexão com o servidor"; som(false); }
+    clearTimeout(window._bipT); window._bipT = setTimeout(() => $("bip").className = "", 8000);
+    if (vista !== 0) { vista = 1; trocar(); }
+    atualizar();
+  } else if (ev.key.length === 1) buffer += ev.key;
+});
+
+function relogio() {
+  const d = new Date();
+  $("hora").textContent = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  $("data").textContent = d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "short" });
+}
+relogio(); setInterval(relogio, 10000);
+atualizar(); setInterval(atualizar, 5000);
+setTimeout(trocar, 40000);
+</script>
+</body>
+</html>

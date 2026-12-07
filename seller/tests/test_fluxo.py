@@ -1,0 +1,107 @@
+import hashlib
+import hmac
+import io
+import zipfile
+
+import pytest
+
+from nova_seller import config, db
+from nova_seller.fluxo import Fluxo, bipar
+from nova_seller.shopee import assinar
+
+
+def test_assinatura_loja():
+    esperado = hmac.new(b"chave", b"1/api/v2/x100tok9", hashlib.sha256).hexdigest()
+    assert assinar(1, "chave", "/api/v2/x", 100, "tok", 9) == esperado
+
+
+class ShopeeFalsa:
+    """Imita as respostas da Shopee para testar o fluxo inteiro."""
+
+    def __init__(self, info_needed, formato="pdf"):
+        self.info_needed = info_needed
+        self.formato = formato
+        self.status = {"A1": "READY_TO_SHIP", "B2": "CANCELLED"}
+        self.organizados = []
+
+    def listar_pedidos(self, desde, ate, status=None):
+        return [{"order_sn": sn} for sn in self.status]
+
+    def detalhes(self, sns):
+        return [{"order_sn": sn, "order_status": self.status[sn], "create_time": 1, "ship_by_date": 2,
+                 "total_amount": 35.9, "package_list": [{"package_number": "P" + sn}],
+                 "item_list": [{"item_name": "Chaveiro", "model_name": "Azul", "model_quantity_purchased": 1}]}
+                for sn in sns if sn in self.status]
+
+    def parametros_envio(self, sn, pacote):
+        return {"info_needed": self.info_needed,
+                "pickup": {"address_list": [{"address_id": 7, "address_flag": ["pickup_address"],
+                                             "time_slot_list": [{"pickup_time_id": "t1"}]}]},
+                "dropoff": {"branch_list": [{"branch_id": 55}]}}
+
+    def organizar_envio(self, sn, pacote, dados):
+        self.organizados.append((sn, dados))
+        self.status[sn] = "PROCESSED"
+
+    def rastreio(self, sn, pacote):
+        return "BR123" + sn
+
+    def tipo_documento(self, sn, pacote):
+        return "THERMAL_AIR_WAYBILL"
+
+    def criar_documento(self, sn, pacote, rastreio, tipo):
+        pass
+
+    def status_documento(self, sn, pacote, tipo):
+        return "READY"
+
+    def baixar_documento(self, sn, pacote, tipo):
+        if self.formato == "pdf":
+            return b"%PDF-1.4 etiqueta"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("etiqueta.txt", "^XA^FDteste^XZ")
+        return buf.getvalue()
+
+
+@pytest.fixture
+def banco(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PASTA_ETIQUETAS", tmp_path / "etiquetas")
+    return db.Banco(tmp_path / "t.db")
+
+
+@pytest.mark.parametrize("info, esperado", [
+    ({"pickup": ["address_id", "pickup_time_id"]}, {"pickup": {"address_id": 7, "pickup_time_id": "t1"}}),
+    ({"dropoff": ["branch_id"]}, {"dropoff": {"branch_id": 55}}),
+    ({"dropoff": []}, {"dropoff": {}}),
+])
+def test_fluxo_organiza_e_baixa_etiqueta(banco, info, esperado):
+    falsa = ShopeeFalsa(info)
+    Fluxo(falsa, banco).ciclo()
+    assert falsa.organizados == [("A1", esperado)]
+    a1 = banco.pedido("A1")
+    assert a1["situacao"] == db.ETIQUETA_PRONTA and a1["rastreio"] == "BR123A1"
+    assert a1["etiqueta"].endswith(".pdf")
+    assert banco.pedido("B2")["situacao"] == db.CANCELADO
+
+
+def test_etiqueta_zip_com_zpl(banco):
+    Fluxo(ShopeeFalsa({"dropoff": []}, formato="zip"), banco).ciclo()
+    assert banco.pedido("A1")["etiqueta"].endswith(".zpl")
+
+
+def test_bipar(banco):
+    Fluxo(ShopeeFalsa({"dropoff": []}), banco).ciclo()
+    assert bipar(banco, "BR123A1")["tipo"] == "embalado"
+    assert bipar(banco, "BR123A1")["tipo"] == "repetido"
+    assert bipar(banco, "B2")["tipo"] == "cancelado"
+    assert bipar(banco, "XYZ999")["tipo"] == "nao_encontrado"
+
+
+def test_pedido_enviado_sai_da_fila(banco):
+    falsa = ShopeeFalsa({"dropoff": []})
+    fluxo = Fluxo(falsa, banco)
+    fluxo.ciclo()
+    falsa.status["A1"] = "SHIPPED"
+    fluxo.ciclo()
+    assert banco.pedido("A1")["situacao"] == db.ENVIADO
