@@ -205,6 +205,7 @@ async function compor(out,F,pg,regH,info,i,resumo){
   for(const md of ["full","compact"]){ const nd=needH(info,sb,md); const e=Math.min((PW-2*m)/cW,(PH-2*m-gap-nd)/cH);
     if(e>=MIN_ESCALA){ mode=md; need=nd; esc=e; break; } }
   const fits=!!mode; if(!fits){ mode="overflow"; esc=Math.max(MIN_ESCALA,Math.min((PW-2*m)/cW,(PH-2*m-gap-40)/cH)); }
+  esc=Math.min(esc,(PW-2*m)/cW); // nunca corta as laterais da etiqueta
   const page=out.addPage([PW,PH]);
   const img=await out.embedPng(cut.toDataURL("image/png"));
   const ew=cW*esc, eh=cH*esc;
@@ -229,6 +230,7 @@ async function processar(file){
   const st=$("status"); st.className="status"; st.textContent="Lendo o PDF...";
   ["baixar","abrir"].forEach(id=>$(id).disabled=true); $("diagCard").hidden=true;
   const buf=new Uint8Array(await file.arrayBuffer());
+  window.__original=new Blob([buf],{type:"application/pdf"}); $("original").disabled=false;
   const doc=await pdfjsLib.getDocument({data:buf.slice()}).promise;
   const srcDoc=await PDFLib.PDFDocument.load(buf);
   const out=await PDFLib.PDFDocument.create();
@@ -295,6 +297,7 @@ let lastName="etiquetas";
 function run(f){ lastName=f.name.replace(/\.pdf$/i,""); processar(f).catch(err=>{console.error(err);$("status").className="status bad";$("status").textContent="Não consegui ler este PDF: "+err.message;}); }
 $("baixar").addEventListener("click",()=>{ if(!outUrl) return; const a=document.createElement("a"); a.href=outUrl; a.download=lastName+"-bonita.pdf"; document.body.append(a); a.click(); a.remove(); });
 $("abrir").addEventListener("click",()=>imprimir());
+$("original").addEventListener("click",()=>{ if(!window.__original) return; const a=document.createElement("a"); a.href=URL.createObjectURL(window.__original); a.download=lastName+"-original.pdf"; document.body.append(a); a.click(); a.remove(); });
 
 async function montarImpressao(bytes){
   const d=await pdfjsLib.getDocument({data:bytes.slice()}).promise; const area=$("printArea"); area.innerHTML="";
