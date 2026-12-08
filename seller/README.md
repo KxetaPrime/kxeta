@@ -141,6 +141,22 @@ A tela alterna sozinha entre a **fila de embalagem** (40 s) e os **resultados do
 
 ## 3. Testes
 
+### Sandbox da Shopee (loja de teste)
+
+Rode no servidor ou no seu PC, com as chaves de **teste** nas variáveis `SHOPEE_TEST_PARTNER_ID` e `SHOPEE_TEST_PARTNER_KEY`:
+
+```bash
+cd seller
+python3 sandbox_teste.py link                  # abra o link e entre com a loja de teste
+python3 sandbox_teste.py token "URL-QUE-ABRIU" # cole o endereço com code e shop_id
+python3 sandbox_teste.py ciclo                 # lista, organiza o envio e baixa a etiqueta
+```
+
+Os dados do teste ficam em `~/nova-seller-sandbox`, separados da loja real. O sistema usa a etiqueta
+`THERMAL_AIR_WAYBILL` quando a Shopee oferece (mude com `SELLER_TIPO_ETIQUETA`).
+
+### Testes automáticos
+
 ```bash
 cd seller && pip install pytest && pytest -q
 ```

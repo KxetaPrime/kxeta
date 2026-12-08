@@ -46,5 +46,9 @@ HORAS_URGENTE = int(_env("SELLER_HORAS_URGENTE", "24"))
 ORGANIZAR_ENVIO = _env("SELLER_ORGANIZAR_ENVIO", "1") == "1"
 
 
+# Etiqueta preferida (usada quando a Shopee a oferece para o pacote).
+TIPO_ETIQUETA = _env("SELLER_TIPO_ETIQUETA", "THERMAL_AIR_WAYBILL")
+
+
 def preparar_pastas():
     PASTA_ETIQUETAS.mkdir(parents=True, exist_ok=True)

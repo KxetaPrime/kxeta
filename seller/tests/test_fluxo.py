@@ -139,3 +139,37 @@ def test_modo_manual_recusa_dados_errados(banco):
     manual.importar(banco, _pedido())
     with pytest.raises(ValueError):  # mesmo pedido com rastreio diferente: algo está errado
         manual.importar(banco, _pedido(rastreio="BR999999999999X"))
+
+
+class _Resp:
+    def __init__(self, dados):
+        self.dados = dados
+        self.headers = {"Content-Type": "application/json"}
+
+    def json(self):
+        return self.dados
+
+
+class _Http:
+    def __init__(self, result):
+        self.result = result
+
+    def post(self, url, params=None, json=None, timeout=None):
+        return _Resp({"response": {"result_list": [self.result]}})
+
+
+class _Tok:
+    def ler(self):
+        return {"shop_id": 1, "access_token": "t", "refresh_token": "r", "expira_em": 9e18}
+
+
+@pytest.mark.parametrize("selecionaveis,esperado", [
+    (["NORMAL_AIR_WAYBILL", "THERMAL_AIR_WAYBILL"], "THERMAL_AIR_WAYBILL"),
+    (["NORMAL_AIR_WAYBILL"], "NORMAL_AIR_WAYBILL"),
+])
+def test_prefere_etiqueta_termica(selecionaveis, esperado):
+    from nova_seller.shopee import Shopee
+    http = _Http({"suggest_shipping_document_type": "NORMAL_AIR_WAYBILL",
+                  "selectable_shipping_document_type": selecionaveis})
+    s = Shopee(_Tok(), partner_id=1, partner_key="k", host="https://x", sessao=http)
+    assert s.tipo_documento("A1") == esperado

@@ -170,6 +170,9 @@ class Shopee:
         r = resp["result_list"][0]
         if r.get("fail_error"):
             raise ErroShopee("get_shipping_document_parameter", r["fail_error"], r.get("fail_message"))
+        # Preferimos a térmica quando a Shopee permite; senão, a sugerida.
+        if config.TIPO_ETIQUETA in (r.get("selectable_shipping_document_type") or []):
+            return config.TIPO_ETIQUETA
         return r["suggest_shipping_document_type"]
 
     def criar_documento(self, order_sn, package_number, tracking, tipo):
