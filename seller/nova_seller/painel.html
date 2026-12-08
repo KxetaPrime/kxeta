@@ -79,7 +79,7 @@
   <div class="card"><h2>Pedidos por dia <small>últimos 7 dias</small></h2><div class="bars" id="bars"></div></div>
 </section>
 
-<footer><span id="sistema"></span><span>Leitor de código de barras ativo</span></footer>
+<footer><span id="sistema"></span><span>Leitor ativo · motorista levou? bipe o código COLETA</span></footer>
 
 <script>
 const token = new URLSearchParams(location.search).get("t") || "";
@@ -124,7 +124,9 @@ async function atualizar() {
     $("alerta").style.display = alertas.length ? "block" : "none";
     $("alerta").textContent = alertas.join(" · ");
     const s = d.sistema;
-    $("sistema").textContent = (s.ambiente === "test" ? "SANDBOX · " : "") +
+    if (s.modo === "manual") $("sistema").textContent = "MODO MANUAL · pedidos chegam pela Etiqueta Bonita" +
+      (s.ultima_importacao ? " · último envio " + new Date(s.ultima_importacao * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "");
+    else $("sistema").textContent = (s.ambiente === "test" ? "SANDBOX · " : "") +
       (s.erro ? "⚠ " + s.erro : s.ultimo_ciclo ? "Shopee sincronizada " + new Date(s.ultimo_ciclo * 1000).toLocaleTimeString("pt-BR") : "Aguardando primeira sincronização");
   } catch (e) { $("sistema").textContent = "⚠ Sem conexão com o servidor"; }
 }

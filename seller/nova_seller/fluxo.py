@@ -154,6 +154,10 @@ class Fluxo:
 def bipar(banco, codigo):
     """Leitor de código de barras: aceita rastreio, número do pedido ou do pacote."""
     codigo = (codigo or "").strip()
+    if codigo.upper() == "NP-COLETA":
+        from .manual import coleta
+        n = coleta(banco)
+        return {"ok": True, "tipo": "coleta", "mensagem": f"Coleta registrada: {n} pedido(s) enviados"}
     p = banco.um("SELECT * FROM pedidos WHERE rastreio = ? OR order_sn = ? OR package_number = ?",
                  (codigo, codigo, codigo))
     if not p:

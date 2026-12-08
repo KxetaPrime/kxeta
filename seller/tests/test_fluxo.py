@@ -105,3 +105,37 @@ def test_pedido_enviado_sai_da_fila(banco):
     falsa.status["A1"] = "SHIPPED"
     fluxo.ciclo()
     assert banco.pedido("A1")["situacao"] == db.ENVIADO
+
+
+def _pedido(sn="261207A18XS57E", rastreio="BR265079302449W", **extra):
+    import base64
+    d = {"order_sn": sn, "rastreio": rastreio, "envio_previsto": "08/12/2026",
+         "itens": [{"nome": "Porta Ampolas", "variacao": "Lilás", "sku": "NP3D", "qtd": 1}],
+         "pdf_base64": base64.b64encode(b"%PDF-1.4 x").decode()}
+    d.update(extra)
+    return d
+
+
+def test_modo_manual_importa_bipa_e_coleta(banco):
+    from nova_seller import manual
+    assert manual.importar(banco, _pedido(imprimir_no_raspberry=True))["resultado"] == "novo"
+    p = banco.pedido("261207A18XS57E")
+    assert p["situacao"] == db.ETIQUETA_PRONTA and p["rastreio"] == "BR265079302449W"
+    assert bipar(banco, "BR265079302449W")["tipo"] == "embalado"
+    # reenviar o mesmo pedido nunca "desembala"
+    assert manual.importar(banco, _pedido())["resultado"] == db.EMBALADO
+    assert banco.pedido("261207A18XS57E")["situacao"] == db.EMBALADO
+    r = bipar(banco, "NP-COLETA")
+    assert r["tipo"] == "coleta" and "1 pedido" in r["mensagem"]
+    assert banco.pedido("261207A18XS57E")["situacao"] == db.ENVIADO
+
+
+def test_modo_manual_recusa_dados_errados(banco):
+    from nova_seller import manual
+    with pytest.raises(ValueError):
+        manual.importar(banco, _pedido(sn="x'; drop"))
+    with pytest.raises(ValueError):
+        manual.importar(banco, _pedido(pdf_base64="aGVsbG8="))
+    manual.importar(banco, _pedido())
+    with pytest.raises(ValueError):  # mesmo pedido com rastreio diferente: algo está errado
+        manual.importar(banco, _pedido(rastreio="BR999999999999X"))

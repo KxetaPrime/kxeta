@@ -11,9 +11,10 @@ import urllib.parse
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import config, db
+from . import config, db, manual
 from .fluxo import Fluxo, bipar
 from .shopee import Shopee
 
@@ -23,15 +24,18 @@ log = logging.getLogger("app")
 AQUI = Path(__file__).parent
 config.preparar_pastas()
 banco = db.Banco()
-estado = {"ultimo_ciclo": None, "erro_shopee": None}
+estado = {"ultimo_ciclo": None, "erro_shopee": None, "modo": "api", "ultima_importacao": None}
 
 try:
     shopee = Shopee(db.Tokens(banco))
-except RuntimeError as e:
-    shopee = None
-    estado["erro_shopee"] = str(e)
+except RuntimeError:
+    shopee = None  # sem chaves da Shopee: modo manual, os pedidos chegam pela extensão
+    estado["modo"] = "manual"
 
 app = FastAPI(title="Nova Prime Seller")
+# a extensão Etiqueta Bonita (chrome-extension://...) manda os pedidos para cá
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://[a-z]{32}",
+                   allow_methods=["GET", "POST"], allow_headers=["X-Token", "Content-Type"])
 
 
 def _checar_token(token):
@@ -123,7 +127,8 @@ def dados_painel():
         "por_dia": por_dia,
         "cancelados_embalados": [c["order_sn"] for c in cancelados_atencao],
         "sistema": {"ultimo_ciclo": estado["ultimo_ciclo"], "erro": estado["erro_shopee"],
-                    "ambiente": config.AMBIENTE},
+                    "ambiente": config.AMBIENTE, "modo": estado["modo"],
+                    "ultima_importacao": estado["ultima_importacao"]},
     }
 
 
@@ -132,6 +137,34 @@ async def api_bipar(request: Request, x_token: str = Header(None)):
     _checar_token(x_token)
     corpo = await request.json()
     return bipar(banco, corpo.get("codigo"))
+
+
+@app.get("/api/saude")
+def saude(x_token: str = Header(None)):
+    _checar_token(x_token)
+    return {"ok": True, "modo": estado["modo"]}
+
+
+@app.post("/api/importar")
+async def importar(request: Request, x_token: str = Header(None)):
+    _checar_token(x_token)
+    try:
+        r = manual.importar(banco, await request.json())
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    estado["ultima_importacao"] = int(time.time())
+    return r
+
+
+@app.post("/api/coleta")
+def api_coleta(x_token: str = Header(None)):
+    _checar_token(x_token)
+    return {"enviados": manual.coleta(banco)}
+
+
+@app.get("/codigos", response_class=HTMLResponse)
+def codigos():
+    return (AQUI / "codigos.html").read_text(encoding="utf-8")
 
 
 @app.post("/api/pedidos/{order_sn}/tentar-de-novo")
