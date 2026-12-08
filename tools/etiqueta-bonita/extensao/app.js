@@ -93,7 +93,7 @@ function drawBox(page,F,box,info,opts){
   const right=`${info.items.length} ${info.items.length===1?"produto":"produtos"} · ${units} un`;
   const rw=F.b.widthOfTextAtSize(safe(right),hf);
   page.drawText(safe(right),{x:x+w-rw-4*s,y:top+headH*0.28,size:hf,font:F.b,color:W});
-  page.drawText(fit(F.b,"CONFERIR ANTES DE FECHAR",hf,w-rw-14*s),{x:x+4*s,y:top+headH*0.28,size:hf,font:F.b,color:W});
+  page.drawText(fit(F.b,info.pedido?`PEDIDO ${info.pedido}`:"CONFERIR ANTES DE FECHAR",hf,w-rw-14*s),{x:x+4*s,y:top+headH*0.28,size:hf,font:F.b,color:W});
   const multi=info.items.length>1||units>1;
   if(multi||mode==="overflow"){ const wh=d.warn*s; top-=wh;
     page.drawRectangle({x,y:top,width:w,height:wh,color:W,borderColor:K,borderWidth:1.2*s});
@@ -167,13 +167,19 @@ function parseTabela(textItems){
   // título logo acima da tabela ("Lista de Empacotamento", nº do pedido) sai junto
   let ti=hi; while(ti>0&&hi-ti<3&&/(lista de|empacotamento|packing|pedido|order)/i.test(noAcc(L[ti-1].text))) ti--;
   const tudo=L.map(l=>l.text).join(" ");
-  const pedido=(tudo.match(/pedido[^A-Z0-9]{0,12}(\d{6}[A-Z0-9]{6,10})\b/i)||tudo.match(/\b(\d{6}[A-Z0-9]{6,10})\b/)||[])[1]||"";
+  const sns=pedidosDe(tudo); const pedido=sns.size===1?[...sns][0]:""; // sem número único = não junta com nenhuma etiqueta
   const bloco=L.slice(ti,fim+1);
   return {top:L[ti].y+L[ti].h*1.05, x0:Math.min(...bloco.map(l=>l.x0)), x1:Math.max(...bloco.map(l=>l.x1)),
     total:items.reduce((a,b)=>a+b.qty,0), pedido, prazo:"", items};
 }
 
 /* ---------- montagem ---------- */
+// Números de pedido escritos no pedaço ("Pedido: 2612...", "ID Pedido 2612... package 1", "#2612...").
+function pedidosDe(txt){
+  const out=new Set(); const re=/(?:pedido|#)\W{0,3}(\d{6}[A-Z0-9]{6,10})(?![A-Za-z0-9])/gi; let m;
+  while((m=re.exec(txt))) out.add(m[1].toUpperCase());
+  return out;
+}
 // A Shopee manda folha A4 com várias etiquetas (2x2). Cada pedaço do tamanho de uma etiqueta vira uma "célula".
 async function lerPagina(doc,i){
   const pg=await doc.getPage(i); const tc=await pg.getTextContent();
@@ -181,7 +187,10 @@ async function lerPagina(doc,i){
   // coordenadas "em pé" (independe de rotação/origem da página): x da esquerda, y de baixo para cima
   const todos=tc.items.map(it=>{ const t=it.transform; const [vx,vy]=pdfjsLib.Util.applyTransform([t[4],t[5]],vp1.transform);
     return {str:it.str,width:it.width,h:Math.hypot(t[2],t[3])||8,x:vx,y:PH0-vy}; });
-  const nc=Math.max(1,Math.round(PW0/298)), nr=Math.max(1,Math.round(PH0/421));
+  // só divide folha tamanho A4 em pé (2x2); qualquer outro tamanho é 1 etiqueta/lista por página
+  const a4=Math.abs(PW0-595)<40&&Math.abs(PH0-842)<50;
+  const cruza=todos.some(t=>t.str.trim()&&t.x<PW0/2-4&&t.x+t.width>PW0/2+4);
+  const nc=a4&&!cruza?2:1, nr=a4?2:1;
   const cw=PW0/nc, res=[];
   for(let c=0;c<nc;c++){
     // onde cada linha começa: na Shopee o "Checklist de carregamento" (a lista) começa logo abaixo da etiqueta
@@ -194,10 +203,12 @@ async function lerPagina(doc,i){
       .map(t=>({str:t.str,width:t.width,transform:[1,0,0,t.h,t.x-x0,t.y-base]}));
     if(nc*nr>1&&!sub.length) continue;                 // pedaço vazio da folha
     const info=parsePage(sub)||parseTabela(sub);
-    // lista sozinha (pouca coisa acima da tabela): é juntada à etiqueta do pedido
-    if(info&&info.top>ch*0.7) info.separada=true;
+    const textoEsp=sub.map(x=>x.str).join(" ");
+    const etiqueta=/DESTINAT|REMETENTE/i.test(noAcc(textoEsp).toUpperCase())||/DESTINAT|REMETENTE/i.test(textoEsp);
+    // lista sem etiqueta junto (checklist da Shopee): será juntada à etiqueta do MESMO número de pedido
+    if(info&&!etiqueta) info.separada=true;
     res.push({i,r,c,pg,inteira:nc*nr===1,height:ch,cell:{x:x0,top,w:cw,h:ch},info,
-      texto:sub.map(x=>x.str).join("").replace(/\s+/g,"")});
+      etiqueta, sns:pedidosDe(textoEsp)});
   } }
   res.sort((a,b)=>a.r-b.r||a.c-b.c);
   return res;
@@ -269,31 +280,40 @@ async function processar(file){
   const out=await PDFLib.PDFDocument.create();
   const F={b:await out.embedFont(PDFLib.StandardFonts.HelveticaBold), m:await out.embedFont(PDFLib.StandardFonts.CourierBold)};
   const cel=[]; for(let i=1;i<=doc.numPages;i++) cel.push(...await lerPagina(doc,i));
-  // junta cada lista avulsa com a etiqueta do mesmo pedido; sem número, a de cima, a do lado ou a anterior
-  const par=new Map(), usadas=new Set(), livre=q=>q&&!q.info&&!par.has(q);
-  cel.forEach((P,k)=>{ if(!P.info||!P.info.separada) return;
-    let alvo=P.info.pedido&&cel.find(q=>livre(q)&&q.texto.includes(P.info.pedido));
-    if(!alvo) alvo=[cel.find(q=>q.i===P.i&&q.c===P.c&&q.r===P.r-1), cel.find(q=>q.i===P.i&&q.r===P.r&&q.c===P.c-1), cel[k-1]].find(livre);
-    if(alvo){ par.set(alvo,P.info); usadas.add(P); }
-  });
+  // Junta cada lista avulsa SÓ com a etiqueta que tem o MESMO número de pedido. Nada de adivinhar pela posição.
+  const par=new Map(), usadas=new Set(), avisos=[];
+  for(const P of cel){ if(!P.info||!P.info.separada) continue;
+    const sn=P.info.pedido;
+    const alvos=sn?cel.filter(q=>q.etiqueta&&!q.info&&q.sns.size===1&&q.sns.has(sn)):[];
+    if(alvos.length===1&&!par.has(alvos[0])){ par.set(alvos[0],P.info); usadas.add(P); }
+    else avisos.push(`Lista ${sn||"sem número de pedido"} (pág. ${P.i}): não achei a etiqueta do mesmo pedido, saiu como a Shopee mandou.`);
+  }
   let feitos=0, extras=0; const resumo=[];
   for(const P of cel){
     if(usadas.has(P)) continue;
-    const info=par.get(P)||(P.info&&!P.info.separada?P.info:null);
+    let info=par.get(P)||(P.info&&!P.info.separada?P.info:null);
+    // lista e etiqueta no mesmo pedaço: o pedaço tem que ter um único pedido, e ser o da lista
+    if(info&&!par.has(P)&&(P.sns.size>1||(info.pedido&&P.sns.size===1&&!P.sns.has(info.pedido)))){
+      avisos.push(`Página ${P.i}: números de pedido não conferem (${[...P.sns].join(", ")}), saiu como a Shopee mandou.`); info=null; }
+    if(info&&!info.pedido&&P.sns.size===1) info.pedido=[...P.sns][0];
     if(!info||!info.items.length){
+      if(P.etiqueta&&!P.info) avisos.push(`Etiqueta ${[...P.sns].join(", ")||""} (pág. ${P.i}): sem lista de produtos, conferir pela Shopee.`);
       if(P.inteira){ const [cp]=await out.copyPages(srcDoc,[P.i-1]); out.addPage(cp); } else await soEtiqueta(out,P);
       continue; }
     const regH=par.has(P)?P.height:P.height-Math.min(P.height,info.top+1);
     extras+=await compor(out,F,P,regH,info,resumo); feitos++;
   }
   cacheRender=null;
+  if(!feitos&&avisos.length){ st.className="status bad"; st.textContent="Nenhuma etiqueta montada, por segurança: "+avisos.join(" | "); await diagnostico(doc); return; }
   if(!feitos){ st.className="status bad";
     st.textContent="Não encontrei a lista de produtos neste PDF. Na Shopee, escolha \"Etiqueta de Envio e Lista de Empacotamento\" em PDF. Se já escolheu, me mande o texto abaixo.";
     await diagnostico(doc); return; }
   outBytes=await out.save(); window.etiquetaUltimoPDF=outBytes;
   if(outUrl) URL.revokeObjectURL(outUrl);
   outUrl=URL.createObjectURL(new Blob([outBytes],{type:"application/pdf"}));
-  st.className="status ok"; st.textContent=`Pronto: ${feitos} etiqueta(s) ajustada(s)`+(extras?` e ${extras} etiqueta(s) extra de lista para pedidos grandes.`:".");
+  st.className=avisos.length?"status bad":"status ok";
+  st.textContent=`Pronto: ${feitos} etiqueta(s) ajustada(s)`+(extras?` e ${extras} etiqueta(s) extra de lista para pedidos grandes.`:".")+
+    (avisos.length?` ATENÇÃO: ${avisos.length} aviso(s): `+avisos.join(" | "):"");
   ["baixar","abrir"].forEach(id=>$(id).disabled=false);
   $("resumo").innerHTML=resumo.map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td><td><b>${r[2]}x</b></td><td class="sku">${esc(r[3]||"-")}</td><td>${esc(r[4])}</td><td>${esc(r[5])}</td></tr>`).join("");
   $("resumoCard").hidden=false;
