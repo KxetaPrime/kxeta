@@ -64,6 +64,20 @@ class Shopee:
             raise ErroShopee(caminho, dados.get("error"), dados.get("message"))
         return dados
 
+    def subir_imagem(self, conteudo, nome="imagem.png", ratio="1:1"):
+        """media_space/upload_image: chamada pública (sem token), multipart. Devolve o image_id."""
+        caminho = "/api/v2/media_space/upload_image"
+        ts = int(time.time())
+        sign = assinar(self.partner_id, self.partner_key, caminho, ts)
+        r = self.http.post(f"{self.host}{caminho}",
+                           params={"partner_id": self.partner_id, "timestamp": ts, "sign": sign},
+                           files={"image": (nome, conteudo)}, data={"scene": "normal", "ratio": ratio},
+                           timeout=60)
+        dados = r.json()
+        if dados.get("error"):
+            raise ErroShopee(caminho, dados.get("error"), dados.get("message"))
+        return dados["response"]["image_info"]["image_id"]
+
     def trocar_code(self, code, shop_id):
         dados = self._publico("/api/v2/auth/token/get",
                               {"code": code, "shop_id": int(shop_id), "partner_id": self.partner_id})
