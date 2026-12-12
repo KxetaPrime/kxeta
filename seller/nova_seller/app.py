@@ -14,7 +14,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import config, db, manual
+from . import config, db, manual, radar
 from .fluxo import Fluxo, bipar
 from .shopee import Shopee
 
@@ -31,6 +31,13 @@ try:
 except RuntimeError:
     shopee = None  # sem chaves da Shopee: modo manual, os pedidos chegam pela extensão
     estado["modo"] = "manual"
+
+radar.preparar(banco)
+try:
+    afiliados = radar.Afiliados(config.AFF_APP_ID, config.AFF_SECRET)
+except RuntimeError:
+    afiliados = None  # sem chaves de afiliado: o radar fica desligado
+estado["radar"] = {"ligado": bool(afiliados), "ultima": None, "erros": {}}
 
 app = FastAPI(title="Nova Prime Seller")
 # a extensão Etiqueta Bonita (chrome-extension://...) manda os pedidos para cá
@@ -62,10 +69,28 @@ def _rodar_ciclos():
         time.sleep(config.INTERVALO_CONSULTA)
 
 
+def _rodar_radar():
+    while True:
+        ultima = (banco.um("SELECT MAX(quando) q FROM radar_fotos") or {}).get("q") or 0
+        espera = ultima + config.RADAR_HORAS * 3600 - time.time()
+        if espera > 0:
+            time.sleep(min(espera, 3600))
+            continue
+        try:
+            r = radar.varrer(banco, afiliados)
+            estado["radar"].update(ultima=r["quando"], erros=r["erros"])
+            log.info("radar: %s produtos, %s termos com erro", r["produtos"], len(r["erros"]))
+        except Exception:
+            log.exception("erro no radar")
+            time.sleep(600)
+
+
 @app.on_event("startup")
 def _iniciar():
     if shopee:
         threading.Thread(target=_rodar_ciclos, daemon=True).start()
+    if afiliados:
+        threading.Thread(target=_rodar_radar, daemon=True).start()
 
 
 # ---------- painel ----------
@@ -160,6 +185,42 @@ async def importar(request: Request, x_token: str = Header(None)):
 def api_coleta(x_token: str = Header(None)):
     _checar_token(x_token)
     return {"enviados": manual.coleta(banco)}
+
+
+# ---------- radar de oportunidades ----------
+@app.get("/radar", response_class=HTMLResponse)
+def pagina_radar():
+    return (AQUI / "radar.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/radar")
+def api_radar():
+    r = radar.relatorio(banco, config.MINHA_LOJA)
+    r["ligado"] = estado["radar"]["ligado"]
+    r["erros"] = estado["radar"]["erros"]
+    r["termos"] = radar.termos(banco, ativos=False)
+    return r
+
+
+@app.post("/api/radar/termos")
+async def api_radar_termo(request: Request, x_token: str = Header(None)):
+    _checar_token(x_token)
+    corpo = await request.json()
+    try:
+        termo = radar.vigiar(banco, corpo.get("termo", ""), bool(corpo.get("ativo", True)))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"termo": termo}
+
+
+@app.post("/api/radar/varrer")
+def api_radar_varrer(x_token: str = Header(None)):
+    _checar_token(x_token)
+    if not afiliados:
+        raise HTTPException(400, "Radar desligado: faltam SHOPEE_AFF_APP_ID e SHOPEE_AFF_SECRET.")
+    r = radar.varrer(banco, afiliados)
+    estado["radar"].update(ultima=r["quando"], erros=r["erros"])
+    return r
 
 
 @app.get("/codigos", response_class=HTMLResponse)

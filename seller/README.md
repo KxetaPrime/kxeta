@@ -139,6 +139,39 @@ Como o painel usa o leitor:
 
 A tela alterna sozinha entre a **fila de embalagem** (40 s) e os **resultados do dia** (15 s): pedidos, faturamento, ticket médio, mais vendido e o gráfico dos 7 dias.
 
+## Radar de oportunidades
+
+Página `http://IP-DO-SERVIDOR:8000/radar` (para alterar termos, abra com `?t=SUA_SENHA`).
+
+Usa a API de Afiliados da Shopee. Coloque nas variáveis do servidor:
+
+```
+SHOPEE_AFF_APP_ID=...
+SHOPEE_AFF_SECRET=...
+SELLER_MINHA_LOJA=Nova-Tecnologia   # para mostrar a nossa posição em cada busca
+SELLER_RADAR_HORAS=24               # de quanto em quanto tempo varrer
+```
+
+Uma vez por dia o radar busca os 50 mais vendidos de cada termo vigiado e guarda a foto.
+Da segunda varredura em diante ele compara as fotos e mostra:
+
+- **Melhores oportunidades**: termos com mais vendas por dia, preço típico, se um vendedor domina, nossa posição;
+- **Produtos em alta**: os que mais venderam por dia;
+- **Palavras** que aparecem nos títulos de quem mais vende (use no título);
+- **Concorrentes** que mais aparecem nos nossos termos;
+- **Termos novos descobertos** nos títulos de quem vende bem, para aprovar com um clique.
+
+Ele começa com uns 30 nichos de impressão 3D (porta ampolas, chaveiro religioso, organizador de
+esmaltes, suporte de Alexa...). Dá para pausar ou adicionar termos na própria página.
+
+### Próximas etapas (escritório virtual)
+
+1. **Radar** (pronto): acha produtos e palavras que vendem.
+2. **Agente de títulos**: compara nossos anúncios com as palavras do radar e sugere título; só aplica com aprovação.
+3. **Agente de tráfego**: lê o Shopee Ads (precisa do app aprovado na Shopee) e propõe ligar/aumentar
+   anúncio que vende com ROAS bom e pausar o que gasta sem vender, sempre com limite de gasto e aprovação.
+4. **Cadastro**: produto novo entra com fotos e o sistema monta título, descrição e preço a partir do radar.
+
 ## 3. Testes
 
 ### Sandbox da Shopee (loja de teste)

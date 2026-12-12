@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar de oportunidades</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --txt:#e8eaf0; --mut:#9aa1ae;
+          --acc:#ee4d2d; --ok:#2fbf71; --warn:#f2b233; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--txt); font-family:"Segoe UI",Roboto,Arial,sans-serif;
+         padding:16px; max-width:1200px; margin:0 auto; line-height:1.4; }
+  h1 { font-size:22px; margin-bottom:4px; } h1 span { color:var(--acc); }
+  h2 { font-size:17px; margin:22px 0 8px; }
+  .mut { color:var(--mut); font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:8px; }
+  .linha { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline; }
+  .termo { font-weight:600; font-size:16px; }
+  .tag { display:inline-block; background:#232733; border-radius:6px; padding:2px 7px; margin:2px; font-size:12px; }
+  .bom { color:var(--ok); } .alerta { color:var(--warn); }
+  a { color:#7fb0ff; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { text-align:left; padding:6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .tabela { overflow-x:auto; }
+  img.mini { width:44px; height:44px; object-fit:cover; border-radius:6px; }
+  input, button { font:inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line);
+                  background:#232733; color:var(--txt); }
+  button { cursor:pointer; background:var(--acc); border:none; }
+  .aviso { background:#3a2a10; border:1px solid var(--warn); }
+</style>
+</head>
+<body>
+<h1>Radar de <span>oportunidades</span></h1>
+<p class="mut" id="status">Carregando…</p>
+<div id="aviso"></div>
+
+<h2>Melhores oportunidades</h2>
+<p class="mut">Termos ordenados por vendas por dia (precisa de 2 varreduras). "Dominado" = um vendedor só tem mais de 60% das vendas.</p>
+<div id="oportunidades"></div>
+
+<h2>Produtos em alta</h2>
+<div class="tabela"><table id="alta"></table></div>
+
+<h2>Concorrentes que mais aparecem</h2>
+<div class="tabela"><table id="concorrentes"></table></div>
+
+<h2>Termos novos descobertos</h2>
+<p class="mut">Palavras que aparecem nos títulos de quem mais vende. Clique para o radar passar a vigiar.</p>
+<div id="sugeridos"></div>
+
+<h2>Termos vigiados</h2>
+<div class="linha">
+  <input id="novo" placeholder="ex.: suporte de controle">
+  <button onclick="vigiar(document.getElementById('novo').value)">Vigiar</button>
+  <button onclick="varrer()">Varrer agora</button>
+</div>
+<div id="termos" style="margin-top:8px"></div>
+
+<script>
+const token = new URLSearchParams(location.search).get("t") || "";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const reais = v => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
+const data = t => t ? new Date(t * 1000).toLocaleString("pt-BR") : "nunca";
+const link = (url, txt) => /^https:\/\//.test(url || "") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(txt)}</a>` : esc(txt);
+
+async function post(url, corpo) {
+  if (!token) { alert("Abra esta página com ?t=SUA_SENHA no endereço para poder alterar."); return null; }
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Token": token },
+                               body: JSON.stringify(corpo || {}) });
+  const j = await r.json();
+  if (!r.ok) { alert(j.detail || "Erro"); return null; }
+  return j;
+}
+async function vigiar(termo, ativo = true) { if (termo && await post("/api/radar/termos", { termo, ativo })) carregar(); }
+async function varrer() {
+  document.getElementById("status").textContent = "Varrendo a Shopee… pode levar alguns minutos.";
+  if (await post("/api/radar/varrer")) carregar();
+}
+
+async function carregar() {
+  const r = await (await fetch("/api/radar")).json();
+  document.getElementById("status").textContent =
+    `Última varredura: ${data(r.ultima_varredura)} · ${r.termos.filter(t => t.ativo).length} termos vigiados`;
+  const avisos = [];
+  if (!r.ligado) avisos.push("Radar desligado: faltam as chaves SHOPEE_AFF_APP_ID e SHOPEE_AFF_SECRET no servidor.");
+  const erros = Object.entries(r.erros || {});
+  if (erros.length) avisos.push("Termos com erro na última varredura: " + erros.map(([t, e]) => `${esc(t)} (${esc(e)})`).join("; "));
+  document.getElementById("aviso").innerHTML = avisos.map(a => `<div class="card aviso">${a}</div>`).join("");
+
+  document.getElementById("oportunidades").innerHTML = r.oportunidades.map(o => `
+    <div class="card">
+      <div class="linha">
+        <span class="termo">${esc(o.termo)}</span>
+        <span>${o.vendas_por_dia == null ? "<span class=mut>vendas/dia: na próxima varredura</span>" : `<b class=bom>${o.vendas_por_dia} vendas/dia</b>`}</span>
+        <span>${o.demanda.toLocaleString("pt-BR")} vendidos (top 20)</span>
+        <span>preço típico ${reais(o.preco_mediano)}</span>
+        <span>${o.lojas_vendendo_bem} lojas com 100+ vendas</span>
+        ${o.dominado ? "<span class=alerta>dominado</span>" : ""}
+        <span>${o.minha_posicao ? `<b class=bom>nós: ${o.minha_posicao}º</b>` : "<span class=mut>nós: fora do top 50</span>"}</span>
+      </div>
+      <div style="margin:6px 0">${o.palavras.map(p => `<span class=tag>${esc(p)}</span>`).join("")}</div>
+      <div class="mut">${o.top3.map((p, i) => `${i + 1}º ${link(p.link, p.nome)} · ${esc(p.loja)} · ${reais(p.preco)} · ${p.vendas} vendidos`).join("<br>")}</div>
+    </div>`).join("") || `<p class="mut">Sem dados ainda.</p>`;
+
+  document.getElementById("alta").innerHTML = r.em_alta.length
+    ? "<tr><th></th><th>Produto</th><th>Vendas/dia</th><th>Preço</th><th>Loja</th><th>Termo</th></tr>" +
+      r.em_alta.map(p => `<tr><td>${/^https:\/\//.test(p.imagem || "") ? `<img class=mini src="${esc(p.imagem)}">` : ""}</td>
+        <td>${link(p.link, p.nome)}</td><td><b>${p.por_dia}</b></td><td>${reais(p.preco)}</td>
+        <td>${esc(p.loja)}</td><td>${esc(p.termo)}</td></tr>`).join("")
+    : "<tr><td class=mut>Aparece depois da segunda varredura (o radar compara um dia com o outro).</td></tr>";
+
+  document.getElementById("concorrentes").innerHTML = r.concorrentes.length
+    ? "<tr><th>Loja</th><th>Vendidos (soma)</th><th>Aparece em</th></tr>" +
+      r.concorrentes.map(c => `<tr><td>${esc(c.loja)}</td><td>${c.vendas.toLocaleString("pt-BR")}</td>
+        <td>${c.termos.map(t => `<span class=tag>${esc(t)}</span>`).join("")}</td></tr>`).join("")
+    : "<tr><td class=mut>Sem dados ainda.</td></tr>";
+
+  document.getElementById("sugeridos").innerHTML = r.termos_sugeridos.map(t =>
+    `<button class=tag data-termo="${esc(t)}">+ ${esc(t)}</button>`).join("") || `<p class="mut">Nada novo ainda.</p>`;
+
+  document.getElementById("termos").innerHTML = r.termos.map(t =>
+    `<span class=tag style="opacity:${t.ativo ? 1 : .45}">${esc(t.termo)}
+       <a href="#" data-termo="${esc(t.termo)}" data-ativo="${t.ativo ? 0 : 1}">${t.ativo ? "pausar" : "voltar"}</a></span>`).join("");
+}
+
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-termo]");
+  if (!el) return;
+  e.preventDefault();
+  vigiar(el.dataset.termo, el.dataset.ativo === undefined ? true : el.dataset.ativo === "1");
+});
+carregar();
+</script>
+</body>
+</html>

@@ -52,3 +52,10 @@ TIPO_ETIQUETA = _env("SELLER_TIPO_ETIQUETA", "THERMAL_AIR_WAYBILL")
 
 def preparar_pastas():
     PASTA_ETIQUETAS.mkdir(parents=True, exist_ok=True)
+
+
+# Radar de oportunidades (API de Afiliados da Shopee).
+AFF_APP_ID = _env("SHOPEE_AFF_APP_ID")
+AFF_SECRET = _env("SHOPEE_AFF_SECRET")
+MINHA_LOJA = _env("SELLER_MINHA_LOJA", "Nova-Tecnologia")
+RADAR_HORAS = float(_env("SELLER_RADAR_HORAS", "24"))  # de quanto em quanto tempo varrer
