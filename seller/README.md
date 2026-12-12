@@ -182,6 +182,7 @@ Rode no servidor ou no seu PC, com as chaves de **teste** nas variáveis `SHOPEE
 cd seller
 python3 sandbox_teste.py link                  # abra o link e entre com a loja de teste
 python3 sandbox_teste.py token "URL-QUE-ABRIU" # cole o endereço com code e shop_id
+python3 sandbox_teste.py produto               # só se a loja não tiver produto (o Seller Center do sandbox não sobe foto)
 python3 sandbox_teste.py ciclo                 # lista, organiza o envio e baixa a etiqueta
 ```
 

@@ -173,3 +173,43 @@ def test_prefere_etiqueta_termica(selecionaveis, esperado):
                   "selectable_shipping_document_type": selecionaveis})
     s = Shopee(_Tok(), partner_id=1, partner_key="k", host="https://x", sessao=http)
     assert s.tipo_documento("A1") == esperado
+
+
+def test_sandbox_criar_produto(monkeypatch, capsys):
+    import importlib.util
+    import sys
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("sbx", Path(__file__).parent.parent / "sandbox_teste.py")
+    sbx = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sbx)
+
+    class F:
+        enviado = None
+
+        def _loja(self, metodo, caminho, params=None, corpo=None):
+            if caminho.endswith("get_category"):
+                return {"category_list": [{"category_id": 1, "has_children": True, "display_category_name": "Moda"},
+                                          {"category_id": 2, "has_children": False,
+                                           "display_category_name": "Chaveiros"}]}
+            if caminho.endswith("get_attribute_tree"):
+                return {"list": [{"attribute_tree": [
+                    {"attribute_id": 9, "mandatory": True, "attribute_value_list": [{"value_id": 77}]},
+                    {"attribute_id": 8, "mandatory": False}]}]}
+            if caminho.endswith("get_channel_list"):
+                return {"logistics_channel_list": [{"logistics_channel_id": 90003, "enabled": True},
+                                                   {"logistics_channel_id": 1, "enabled": False}]}
+            F.enviado = corpo
+            return {"item_id": 123}
+
+        def subir_imagem(self, conteudo, nome):
+            assert conteudo[:4] == b"\x89PNG"
+            return "img1"
+
+    monkeypatch.setattr(sys, "argv", ["x", "produto"])
+    sbx.criar_produto(F())
+    c = F.enviado
+    assert c["category_id"] == 2 and c["original_price"] == 50.0 and c["weight"] == 0.5
+    assert c["seller_stock"] == [{"stock": 10}] and c["image"]["image_id_list"] == ["img1"]
+    assert c["attribute_list"] == [{"attribute_id": 9, "attribute_value_list": [{"value_id": 77}]}]
+    assert c["logistic_info"] == [{"logistic_id": 90003, "enabled": True, "is_free": False}]
+    assert "item_id = 123" in capsys.readouterr().out

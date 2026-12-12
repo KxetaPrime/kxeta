@@ -19,7 +19,7 @@ if AMBIENTE == "live":
 else:
     PARTNER_ID = _env("SHOPEE_TEST_PARTNER_ID")
     PARTNER_KEY = _env("SHOPEE_TEST_PARTNER_KEY")
-    HOST = "https://partner.test-stable.shopeemobile.com"
+    HOST = "https://openplatform.sandbox.test-stable.shopee.sg"
 
 # Endereço para onde a Shopee devolve depois da autorização (cadastrado no app).
 REDIRECT_URL = _env("SHOPEE_REDIRECT_URL", "https://kxetaprime.github.io")
